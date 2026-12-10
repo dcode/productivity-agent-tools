@@ -33,6 +33,8 @@ from productivity_agent_tools.bitbucket.models import (
     LinkedIssue,
     MergeStatus,
     MergeVeto,
+    PendingComment,
+    PendingReview,
     Project,
     ProjectList,
     PullRequestActivity,
@@ -67,6 +69,7 @@ REVIEWS: dict[str, str] = {
     "needs_work": "NEEDS_WORK",
     "unapprove": "UNAPPROVED",
 }
+REVIEW_SUBMISSIONS: tuple[str, ...] = ("comment", "approve", "needs_work")
 SIDES: tuple[str, ...] = ("new", "old")
 MAX_RESULTS_LIMIT: int = 100
 _CHANGES_PAGES: int = 10
@@ -142,6 +145,67 @@ def _ranges(hunks: Sequence[JsonObject], first_key: str) -> list[tuple[int, int]
         if first is not None and span:
             ranges.append((first, first + span - 1))
     return ranges
+
+
+def _anchor_path(anchor: JsonValue) -> str | None:
+    """Read a comment anchor's file path, which Bitbucket gives as text or as parts.
+
+    Args:
+        anchor: The comment's ``anchor`` object.
+
+    Returns:
+        The path, or None when the comment is not on a file.
+    """
+    path = value(anchor, "path")
+    if isinstance(path, str):
+        return path or None
+    joined = text(path, "toString")
+    if joined:
+        return joined
+    parts = value(path, "components")
+    if isinstance(parts, list) and parts and all(isinstance(p, str) for p in parts):
+        return "/".join(str(p) for p in parts)
+    return None
+
+
+def _is_pending(comment: JsonObject) -> bool:
+    """Tell whether a comment is a draft of the user's unsubmitted review.
+
+    Args:
+        comment: A comment object.
+
+    Returns:
+        True for a pending comment.
+    """
+    return comment.get("pending") is True or text(comment, "state") == "PENDING"
+
+
+def _pending(
+    comment: JsonObject, parent: int | None, found: list[PendingComment], file: str | None
+) -> None:
+    """Collect the draft comments in one comment thread, depth first.
+
+    Args:
+        comment: A comment, with its replies under ``comments``.
+        parent: Identifier of the comment it replies to, or None for a thread's root.
+        found: Where the drafts go.
+        file: The thread's file, which replies inherit.
+    """
+    file = _anchor_path(comment.get("anchor")) or file
+    own_id = number(comment, "id")
+    if _is_pending(comment):
+        found.append(
+            PendingComment(
+                id=own_id,
+                text=text(comment, "text") or "",
+                task=text(comment, "severity") == "BLOCKER",
+                reply_to=parent,
+                file=file,
+                line=number(comment, "anchor", "line") if parent is None else None,
+            )
+        )
+    for reply in objects(comment.get("comments")):
+        _pending(reply, own_id, found, file)
 
 
 def normalize_review(review: str) -> str:
@@ -1755,8 +1819,14 @@ class BitbucketClient:
         reply_to: int | None = None,
         task: bool = False,
         anchor: CommentAnchor | None = None,
+        pending: bool = False,
     ) -> WriteOutcome:
         """Add a comment, reply or task to a pull request (blocked when dry-run is on).
+
+        A pending comment is a draft of the user's review: only they see it
+        until the review is submitted. A pending task is sent to ``comments``
+        with severity ``BLOCKER``, as Bitbucket's documentation shows tasks,
+        since ``blocker-comments`` documents no draft state.
 
         Args:
             repository: Repository slug.
@@ -1767,6 +1837,7 @@ class BitbucketClient:
             task: Post it as a task (a blocker comment) that must be resolved.
             anchor: Where in the diff it goes, from ``comment_anchor``; None for the
                 pull request as a whole.
+            pending: Add it as a draft of the user's review.
 
         Returns:
             The write outcome.
@@ -1789,9 +1860,234 @@ class BitbucketClient:
             payload["parent"] = {"id": reply_to}
         if anchor is not None:
             payload["anchor"] = dict(anchor.body)
+        if pending:
+            payload["state"] = "PENDING"
+            if task:
+                payload["severity"] = "BLOCKER"
+            return await self._core.write("POST", f"{base}/comments", payload)
         return await self._core.write(
             "POST", f"{base}/{'blocker-comments' if task else 'comments'}", payload
         )
+
+    async def _comment(self, base: str, comment_id: int) -> tuple[JsonObject, int]:
+        """Fetch one comment of a pull request, with the version a change must name.
+
+        Args:
+            base: API path of the pull request.
+            comment_id: The comment's identifier.
+
+        Returns:
+            The comment and its version.
+
+        Raises:
+            AgentToolsError: If the identifier is invalid, the comment does not
+                exist, or Bitbucket gives no version.
+        """
+        if comment_id < 1:
+            raise AgentToolsError(f"{comment_id} is not a valid comment identifier.")
+        try:
+            comment = as_object(await self._core.get(f"{base}/comments/{comment_id}"), "comment")
+        except NotFoundError as exc:
+            raise AgentToolsError(
+                f"Comment {comment_id} is not on this pull request. Its comments' ids are in "
+                "bitbucket_get_pull_request_activity."
+            ) from exc
+        version = number(comment, "version")
+        if version is None:
+            raise AgentToolsError(f"Bitbucket did not give comment {comment_id}'s version.")
+        return comment, version
+
+    async def update_comment(
+        self,
+        repository: str,
+        pull_request_id: int,
+        comment_id: int,
+        project: str | None = None,
+        comment: str | None = None,
+        task: bool | None = None,
+        resolved: bool | None = None,
+    ) -> tuple[list[str], WriteOutcome]:
+        """Edit a comment's text, turn it into a task or back, or resolve or reopen it.
+
+        The comment is read first for its version, which Bitbucket requires so
+        that a change made meanwhile is not overwritten; that read happens in
+        dry-run too. Resolving a task sets its state; resolving a plain comment
+        resolves its thread.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            comment_id: The comment's identifier.
+            project: Project key, or None for the default project.
+            comment: New text in Markdown, or None to keep it.
+            task: True to make it a task, False a plain comment, None to keep it.
+            resolved: True to resolve, False to reopen, None to leave it.
+
+        Returns:
+            What changes, in words, and the write outcome.
+
+        Raises:
+            AgentToolsError: If nothing would change, a parameter is invalid, or a
+                request fails (only the author may change a comment's text).
+        """
+        base = self._pull_path(project, repository, pull_request_id)
+        if comment is not None and not comment.strip():
+            raise AgentToolsError("Comment text must not be empty.")
+        if comment is None and task is None and resolved is None:
+            raise AgentToolsError("Give new text, task, or resolved: nothing would change.")
+        current, version = await self._comment(base, comment_id)
+        payload: dict[str, JsonValue] = {"version": version}
+        changes: list[str] = []
+        if comment is not None:
+            payload["text"] = comment
+            changes.append("text edited")
+        is_task = text(current, "severity") == "BLOCKER" if task is None else task
+        if task is not None:
+            payload["severity"] = "BLOCKER" if task else "NORMAL"
+            changes.append("made a task" if task else "made a plain comment")
+        if resolved is not None:
+            if is_task:
+                payload["state"] = "RESOLVED" if resolved else "OPEN"
+                changes.append("task resolved" if resolved else "task reopened")
+            else:
+                payload["threadResolved"] = resolved
+                changes.append("thread resolved" if resolved else "thread reopened")
+        outcome = await self._core.write("PUT", f"{base}/comments/{comment_id}", payload)
+        return changes, outcome
+
+    async def delete_comment(
+        self,
+        repository: str,
+        pull_request_id: int,
+        comment_id: int,
+        project: str | None = None,
+    ) -> tuple[str, WriteOutcome]:
+        """Delete a comment or task (blocked when dry-run is on).
+
+        Bitbucket lets anyone delete their own comments, and refuses a comment
+        that has replies. The comment is read first for its version.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            comment_id: The comment's identifier.
+            project: Project key, or None for the default project.
+
+        Returns:
+            The start of the comment's text, and the write outcome.
+
+        Raises:
+            AgentToolsError: If the identifier is invalid or a request fails.
+        """
+        base = self._pull_path(project, repository, pull_request_id)
+        current, version = await self._comment(base, comment_id)
+        words = " ".join((text(current, "text") or "").split())
+        excerpt = words if len(words) <= 60 else f"{words[:57]}..."
+        outcome = await self._core.write(
+            "DELETE", f"{base}/comments/{comment_id}?version={version}", {}
+        )
+        return excerpt, outcome
+
+    async def pending_review(
+        self, repository: str, pull_request_id: int, project: str | None = None
+    ) -> PendingReview:
+        """List the user's draft comments on a pull request, its unsubmitted review.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            project: Project key, or None for the default project.
+
+        Returns:
+            The drafts, replies included.
+
+        Raises:
+            AgentToolsError: If a parameter is invalid or the request fails.
+        """
+        base = self._pull_path(project, repository, pull_request_id)
+        try:
+            threads, more = await self._page(
+                f"{base}/review", {"limit": MAX_RESULTS_LIMIT}, "pending review"
+            )
+        except NotFoundError as exc:
+            raise AgentToolsError(
+                "This Bitbucket has no draft reviews (pending comments came in 8.x)."
+            ) from exc
+        found: list[PendingComment] = []
+        for thread in threads:
+            _pending(thread, None, found, None)
+        return PendingReview(returned=len(found), more_available=more, comments=found)
+
+    async def submit_review(
+        self,
+        repository: str,
+        pull_request_id: int,
+        project: str | None = None,
+        review: str = "comment",
+        comment: str | None = None,
+        reviewed_commit: str | None = None,
+    ) -> tuple[int, WriteOutcome]:
+        """Publish the user's draft comments, with an optional verdict and summary.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            project: Project key, or None for the default project.
+            review: comment (no verdict), approve or needs_work.
+            comment: A general comment to publish with the review, or None.
+            reviewed_commit: The commit the review was made on; Bitbucket refuses
+                the review if the pull request has moved past it.
+
+        Returns:
+            How many drafts there were, and the write outcome.
+
+        Raises:
+            AgentToolsError: If there is nothing to submit, a parameter is
+                invalid, or a request fails.
+        """
+        choice = _choice(re.sub(r"[\s-]+", "_", review.strip()), REVIEW_SUBMISSIONS, "review")
+        if comment is not None and not comment.strip():
+            comment = None
+        commit = _commit(reviewed_commit) if reviewed_commit is not None else None
+        drafts = await self.pending_review(repository, pull_request_id, project)
+        if drafts.returned == 0 and choice == "comment" and comment is None:
+            raise AgentToolsError(
+                "Nothing to submit: there are no draft comments, no summary and no verdict. "
+                "Add drafts with bitbucket_add_pull_request_comment and pending=true."
+            )
+        payload: dict[str, JsonValue] = {}
+        if comment is not None:
+            payload["commentText"] = comment
+        if choice != "comment":
+            payload["participantStatus"] = REVIEWS[choice]
+        if commit is not None:
+            payload["lastReviewedCommit"] = commit
+        base = self._pull_path(project, repository, pull_request_id)
+        outcome = await self._core.write("PUT", f"{base}/review", payload)
+        return drafts.returned, outcome
+
+    async def discard_review(
+        self, repository: str, pull_request_id: int, project: str | None = None
+    ) -> tuple[int, WriteOutcome]:
+        """Delete all of the user's draft comments on a pull request.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            project: Project key, or None for the default project.
+
+        Returns:
+            How many drafts there were, and the write outcome.
+
+        Raises:
+            AgentToolsError: If there are no drafts or a request fails.
+        """
+        drafts = await self.pending_review(repository, pull_request_id, project)
+        if drafts.returned == 0:
+            raise AgentToolsError("There are no draft comments to discard.")
+        base = self._pull_path(project, repository, pull_request_id)
+        outcome = await self._core.write("DELETE", f"{base}/review", {})
+        return drafts.returned, outcome
 
     async def set_review(
         self,

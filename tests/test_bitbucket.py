@@ -161,6 +161,29 @@ FILE_DIFF: dict[str, Any] = {
     "truncated": False,
 }
 
+PENDING_THREADS: list[dict[str, Any]] = [
+    {
+        "id": 20,
+        "text": "Why three?",
+        "state": "PENDING",
+        "severity": "NORMAL",
+        "anchor": {"path": "src/upload.py", "line": 11},
+    },
+    {
+        "id": 3,
+        "text": "published",
+        "state": "OPEN",
+        "anchor": {"path": {"components": ["docs", "retry.md"]}, "line": 4},
+        "comments": [
+            {"id": 21, "text": "Agreed, fixing", "pending": True, "severity": "BLOCKER"},
+            {"id": 5, "text": "published reply", "comments": [{"id": 22, "pending": True}]},
+        ],
+    },
+    {"id": 23, "text": "Overall fine", "pending": True, "anchor": {"path": {"toString": "a.py"}}},
+    {"id": 24, "text": "general", "pending": True, "anchor": {"path": ""}},
+    {"id": 25, "text": "odd", "pending": True, "anchor": {"path": {"components": [1]}}},
+]
+
 
 SEARCH: dict[str, Any] = {
     "scope": {"type": "GLOBAL"},
@@ -350,6 +373,13 @@ class FakeBitbucket:
             200, json={"values": ISSUE_COMMITS, "isLastPage": False}
         )
         self.changes: list[dict[str, Any]] = list(CHANGES)
+        self.comments: dict[int, dict[str, Any]] = {
+            3: {"id": 3, "version": 2, "text": "Please add a retry test", "severity": "NORMAL"},
+            9: {"id": 9, "version": 0, "text": "Fix it", "severity": "BLOCKER", "state": "OPEN"},
+        }
+        self.pending: httpx.Response = httpx.Response(
+            200, json={"values": PENDING_THREADS, "isLastPage": True}
+        )
         self.file_diffs: dict[str, httpx.Response] = {
             "src/upload.py": httpx.Response(200, json=FILE_DIFF)
         }
@@ -425,6 +455,19 @@ class FakeBitbucket:
             if request.method == "POST":
                 return httpx.Response(201, json={"id": 77, "severity": "BLOCKER"})
             return self.tasks
+        if path.startswith(f"{base}/comments/"):
+            found = self.comments.get(int(path.rsplit("/", 1)[-1]))
+            if found is None:
+                return httpx.Response(404, json={"errors": [{"message": "No such comment"}]})
+            if request.method == "DELETE":
+                return httpx.Response(204)
+            if request.method == "PUT":
+                return httpx.Response(200, json={**found, **json.loads(request.content)})
+            return httpx.Response(200, json=found)
+        if path == f"{base}/review":
+            if request.method == "GET":
+                return self.pending
+            return httpx.Response(204) if request.method == "DELETE" else httpx.Response(200)
         if path == f"{base}/comments" and request.method == "POST":
             return httpx.Response(201, json={"id": 76, **json.loads(request.content)})
         if path.startswith(f"{base}/participants/") and request.method == "PUT":
@@ -640,8 +683,11 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
     assert sorted(tools) == [
         "bitbucket_add_pull_request_comment",
         "bitbucket_create_branch",
+        "bitbucket_delete_pull_request_comment",
+        "bitbucket_discard_review",
         "bitbucket_get_commit_builds",
         "bitbucket_get_deployment",
+        "bitbucket_get_pending_review",
         "bitbucket_get_pull_request",
         "bitbucket_get_pull_request_activity",
         "bitbucket_get_pull_request_changes",
@@ -659,6 +705,8 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
         "bitbucket_search_code",
         "bitbucket_set_default_project",
         "bitbucket_status",
+        "bitbucket_submit_review",
+        "bitbucket_update_pull_request_comment",
     ]
     not_read_only = sorted(
         name
@@ -668,9 +716,19 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
     assert not_read_only == [
         "bitbucket_add_pull_request_comment",
         "bitbucket_create_branch",
+        "bitbucket_delete_pull_request_comment",
+        "bitbucket_discard_review",
         "bitbucket_review_pull_request",
         "bitbucket_set_default_project",
+        "bitbucket_submit_review",
+        "bitbucket_update_pull_request_comment",
     ]
+    destructive = sorted(
+        name
+        for name, tool in tools.items()
+        if tool.annotations and tool.annotations.destructive_hint
+    )
+    assert destructive == ["bitbucket_delete_pull_request_comment", "bitbucket_discard_review"]
     assert "bitbucket_" in (server.instructions or "")
 
     status = _structured(await server.call_tool("bitbucket_status", {}))
@@ -1903,3 +1961,232 @@ async def test_inline_comment_tool_refusals_send_nothing(
             {"repository": "uploader", "pull_request_id": 42, "text": "hi", **arguments},
         )
     assert _writes(bitbucket) == []
+
+
+async def test_pending_comments_and_tasks_are_drafts_on_the_comments_resource(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    client = _live(make_api)
+    await client.add_comment("uploader", 42, "Draft", "OPS", pending=True)
+    await client.add_comment("uploader", 42, "Draft task", "OPS", task=True, pending=True)
+    await client.add_comment("uploader", 42, "Draft reply", "OPS", reply_to=3, pending=True)
+    assert [r.url.path.rsplit("/", 1)[-1] for r in _writes(bitbucket)] == ["comments"] * 3
+    assert [json.loads(r.content) for r in _writes(bitbucket)] == [
+        {"text": "Draft", "state": "PENDING"},
+        {"text": "Draft task", "state": "PENDING", "severity": "BLOCKER"},
+        {"text": "Draft reply", "parent": {"id": 3}, "state": "PENDING"},
+    ]
+
+
+async def test_pending_review_lists_every_draft_with_its_place(client: BitbucketClient) -> None:
+    review = await client.pending_review("uploader", 42, "OPS")
+    assert (review.returned, review.more_available) == (6, False)
+    rows = [(c.id, c.task, c.reply_to, c.file, c.line, c.text) for c in review.comments]
+    assert rows == [
+        (20, False, None, "src/upload.py", 11, "Why three?"),
+        (21, True, 3, "docs/retry.md", None, "Agreed, fixing"),
+        (22, False, 5, "docs/retry.md", None, ""),
+        (23, False, None, "a.py", None, "Overall fine"),
+        (24, False, None, None, None, "general"),
+        (25, False, None, None, None, "odd"),
+    ]
+
+
+async def test_pending_review_on_an_old_server_is_explained(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    bitbucket.pending = httpx.Response(404, json={"errors": [{"message": "No"}]})
+    with pytest.raises(AgentToolsError, match="no draft reviews"):
+        await client.pending_review("uploader", 42, "OPS")
+
+
+async def test_submitting_a_review_publishes_drafts_with_verdict_and_summary(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    client = _live(make_api)
+    drafts, outcome = await client.submit_review(
+        "uploader", 42, "OPS", "Needs-work", "See inline", "abc123def456"
+    )
+    plain, _ = await client.submit_review("uploader", 42, "OPS", comment="  ")
+    first, second = _writes(bitbucket)
+    assert (drafts, plain, outcome.sent) == (6, 6, True)
+    assert (first.method, first.url.path.endswith("/pull-requests/42/review")) == ("PUT", True)
+    assert json.loads(first.content) == {
+        "commentText": "See inline",
+        "participantStatus": "NEEDS_WORK",
+        "lastReviewedCommit": "abc123def456",
+    }
+    assert json.loads(second.content) == {}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"review": "merge"}, "not a valid review. Use one of: comment, approve, needs_work"),
+        ({"reviewed_commit": "zz"}, "not a valid commit"),
+        ({}, "Nothing to submit"),
+    ],
+)
+async def test_empty_or_bad_reviews_are_refused(
+    bitbucket: FakeBitbucket,
+    make_api: Callable[..., AtlassianClient],
+    arguments: dict[str, Any],
+    message: str,
+) -> None:
+    bitbucket.pending = httpx.Response(200, json={"values": [], "isLastPage": False})
+    with pytest.raises(AgentToolsError, match=message):
+        await _live(make_api).submit_review("uploader", 42, "OPS", **arguments)
+    assert _writes(bitbucket) == []
+
+
+async def test_discarding_needs_drafts_and_deletes_them(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    client = _live(make_api)
+    drafts, outcome = await client.discard_review("uploader", 42, "OPS")
+    (request,) = [r for r in bitbucket.requests if r.method == "DELETE"]
+    assert (drafts, outcome.sent, request.url.path.endswith("/42/review")) == (6, True, True)
+    bitbucket.pending = httpx.Response(200, json={"values": [], "isLastPage": True})
+    with pytest.raises(AgentToolsError, match="no draft comments to discard"):
+        await client.discard_review("uploader", 42, "OPS")
+
+
+@pytest.mark.parametrize(
+    ("comment_id", "changes", "expected", "words"),
+    [
+        (3, {"comment": "Better words"}, {"text": "Better words"}, ["text edited"]),
+        (3, {"task": True}, {"severity": "BLOCKER"}, ["made a task"]),
+        (3, {"resolved": False}, {"threadResolved": False}, ["thread reopened"]),
+        (9, {"resolved": True}, {"state": "RESOLVED"}, ["task resolved"]),
+        (9, {"resolved": False}, {"state": "OPEN"}, ["task reopened"]),
+        (
+            9,
+            {"task": False, "resolved": True},
+            {"severity": "NORMAL", "threadResolved": True},
+            ["made a plain comment", "thread resolved"],
+        ),
+        (3, {"task": True, "resolved": True}, {"severity": "BLOCKER", "state": "RESOLVED"}, None),
+    ],
+)
+async def test_comment_updates_name_the_version_and_only_what_changes(
+    bitbucket: FakeBitbucket,
+    make_api: Callable[..., AtlassianClient],
+    comment_id: int,
+    changes: dict[str, Any],
+    expected: dict[str, Any],
+    words: list[str] | None,
+) -> None:
+    said, outcome = await _live(make_api).update_comment(
+        "uploader", 42, comment_id, "OPS", **changes
+    )
+    (request,) = _writes(bitbucket)
+    assert request.url.path.endswith(f"/pull-requests/42/comments/{comment_id}")
+    version = bitbucket.comments[comment_id]["version"]
+    assert json.loads(request.content) == {"version": version, **expected}
+    assert outcome.sent is True
+    if words is not None:
+        assert said == words
+
+
+@pytest.mark.parametrize(
+    ("comment_id", "changes", "message"),
+    [
+        (3, {}, "nothing would change"),
+        (3, {"comment": " "}, "must not be empty"),
+        (0, {"task": True}, "0 is not a valid comment identifier"),
+        (77, {"task": True}, "Comment 77 is not on this pull request"),
+    ],
+)
+async def test_bad_comment_updates_send_nothing(
+    bitbucket: FakeBitbucket,
+    make_api: Callable[..., AtlassianClient],
+    comment_id: int,
+    changes: dict[str, Any],
+    message: str,
+) -> None:
+    with pytest.raises(AgentToolsError, match=message):
+        await _live(make_api).update_comment("uploader", 42, comment_id, "OPS", **changes)
+    assert _writes(bitbucket) == []
+
+
+async def test_a_comment_without_a_version_is_not_changed(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.comments[3] = {"id": 3, "text": "old"}
+    with pytest.raises(AgentToolsError, match="did not give comment 3's version"):
+        await _live(make_api).delete_comment("uploader", 42, 3, "OPS")
+
+
+async def test_deleting_names_the_version_and_quotes_the_comment(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.comments[4] = {"id": 4, "version": 5, "text": "word " * 20}
+    client = _live(make_api)
+    short, _ = await client.delete_comment("uploader", 42, 3, "OPS")
+    long, outcome = await client.delete_comment("uploader", 42, 4, "OPS")
+    first, second = [r for r in bitbucket.requests if r.method == "DELETE"]
+    assert first.url.path.endswith("/comments/3") and first.url.params["version"] == "2"
+    assert second.url.params["version"] == "5"
+    assert short == "Please add a retry test"
+    assert long == ("word " * 12).strip()[:57] + "..."
+    assert outcome.sent is True
+
+
+async def test_review_and_comment_tools_report_what_they_did(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    settings = _settings(default_project="OPS")
+    pull = {"repository": "uploader", "pull_request_id": 42}
+    live = build_server(settings, {"bitbucket": Connected(make_api(dry_run=False))})
+
+    async def call(name: str, **arguments: Any) -> dict[str, Any]:
+        return _structured(await live.call_tool(name, {**pull, **arguments}))
+
+    draft = await call("bitbucket_add_pull_request_comment", text="Hm", pending=True)
+    assert draft["message"] == (
+        "Draft comment added to OPS/uploader pull request 42. Only the user sees it until the "
+        "review is submitted."
+    )
+    task = await call(
+        "bitbucket_add_pull_request_comment",
+        text="Hm",
+        task=True,
+        pending=True,
+        path="docs/retry.md",
+    )
+    assert task["message"].startswith("Draft task added on")
+    sent = [json.loads(r.content) for r in _writes(bitbucket)]
+    assert [body["state"] for body in sent] == ["PENDING", "PENDING"]
+
+    pending = await call("bitbucket_get_pending_review")
+    assert pending["returned"] == 6
+
+    submitted = await call("bitbucket_submit_review", review="approve", text="Nice")
+    assert submitted["message"] == (
+        "Review submitted on OPS/uploader pull request 42: 6 draft comments published, and "
+        "the pull request is now approved by the user."
+    )
+    assert submitted["draft_comments"] == 6
+
+    bitbucket.pending = httpx.Response(
+        200, json={"values": [PENDING_THREADS[0]], "isLastPage": True}
+    )
+    only = await call("bitbucket_submit_review")
+    assert only["message"] == (
+        "Review submitted on OPS/uploader pull request 42: 1 draft comment published."
+    )
+    discarded = await call("bitbucket_discard_review")
+    assert discarded["message"] == (
+        "Review discarded on OPS/uploader pull request 42: 1 draft comment deleted."
+    )
+
+    updated = await call("bitbucket_update_pull_request_comment", comment_id=9, resolved=True)
+    assert updated["message"] == "Comment 9 on OPS/uploader pull request 42: task resolved."
+    assert updated["url"].endswith("?commentId=9")
+    deleted = await call("bitbucket_delete_pull_request_comment", comment_id=3)
+    assert deleted["message"] == (
+        'Comment 3 ("Please add a retry test") deleted from OPS/uploader pull request 42.'
+    )
+    again = await call("bitbucket_discard_review")
+    assert (again["repeat_suppressed"], again["draft_comments"]) == (True, 1)
+    assert len([r for r in bitbucket.requests if r.url.path.endswith("/review")]) == 7

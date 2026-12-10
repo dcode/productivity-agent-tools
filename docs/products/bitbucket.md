@@ -1,8 +1,8 @@
 # Bitbucket
 
 Bitbucket Data Center: reads of projects, repositories, pull requests, code,
-builds and deployments, plus three writes (a branch, a pull-request comment, a
-review). Writes are blocked while `dry_run` is on.
+builds and deployments, plus writes: a branch, pull-request comments (inline,
+drafts, edits, tasks) and reviews. Writes are blocked while `dry_run` is on.
 
 ## Setup
 
@@ -48,6 +48,11 @@ writes, and store it with `set-token bitbucket`.
 | `bitbucket_get_deployment` | read | One deployment's state, by key, environment and run number |
 | `bitbucket_create_branch` | write | Create a feature, bugfix, hotfix, release or custom branch, named after a Jira issue |
 | `bitbucket_add_pull_request_comment` | write | Comment on a pull request, a changed file or one line of its diff, reply to a comment, or add a task (Markdown) |
+| `bitbucket_update_pull_request_comment` | write | Edit a comment's text, turn it into a task or back, or resolve or reopen it |
+| `bitbucket_delete_pull_request_comment` | write (destructive) | Delete one of your comments or tasks |
+| `bitbucket_get_pending_review` | read | Your draft comments on a pull request, not yet submitted |
+| `bitbucket_submit_review` | write | Publish your draft comments at once, optionally approving or marking needs work, with a summary |
+| `bitbucket_discard_review` | write (destructive) | Delete all your draft comments on a pull request |
 | `bitbucket_review_pull_request` | write | Approve, mark as needing work, or withdraw your review |
 
 ## Notes
@@ -75,6 +80,18 @@ in the diff; if it is not, the error lists the lines that are. The result quotes
 the line, in dry run too, so you and the agent can check it is the right one.
 Leave out `line` to comment on the whole file. A task (`task=true`) can be
 anchored the same way; a reply cannot, as it stays in its thread.
+
+**Draft reviews.** With `pending=true` a comment is a draft: only you see it,
+in the pull request's page, until `bitbucket_submit_review` publishes all your
+drafts together (with an approval or needs-work and a summary comment, if you
+like) or `bitbucket_discard_review` deletes them. This is the way to let an
+agent review code for you: it drafts the comments, you read and edit them in the
+browser, and you, or the agent when you say so, submit. Pass `reviewed_commit`
+to submit and Bitbucket refuses the review if commits were pushed since.
+
+Editing, resolving and deleting a comment read it first for its version, which
+Bitbucket requires. Resolving a task marks it done; resolving a plain comment
+resolves its thread. Bitbucket refuses to delete a comment that has replies.
 
 A review is recorded as the token's owner, so the server needs your Bitbucket
 user slug. It asks Bitbucket once per run (`bitbucket_status` shows the answer).

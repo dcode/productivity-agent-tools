@@ -571,9 +571,28 @@ keeps writes behind a dry-run switch that is on by default.
 
 ### Bitbucket specifics
 
-- Only `bitbucket_add_pull_request_comment` and `bitbucket_review_pull_request` change
-  anything. Comments POST to `comments`, tasks to `blocker-comments`, both with an optional
-  `parent` for replies.
+- The writes: `bitbucket_create_branch`, the comment tools and the review tools. Comments
+  POST to `comments`, tasks to `blocker-comments`, both with an optional `parent` for
+  replies.
+- Draft reviews (2026-12-10, from the 10.5 spec, not yet seen live): a comment with
+  `"state": "PENDING"` is seen only by its author. A pending task goes to `comments` with
+  `"severity": "BLOCKER"`, as the spec documents tasks, because `blocker-comments`
+  documents no draft state. `GET .../review` lists the user's threads that hold drafts
+  (a draft can be a reply under a published comment, so the tool walks each thread and
+  replies inherit their thread's file); `PUT .../review` publishes them with optional
+  `commentText`, `participantStatus` and `lastReviewedCommit`; `DELETE .../review`
+  discards them. The spec's example status is `approved`; the tool sends the enum's
+  upper-case name (`APPROVED`, `NEEDS_WORK`), as the participants resource takes it. Both
+  submit and discard read the drafts first, so the message (in dry run too) says how
+  many go, and they refuse to do nothing. Drafts are the recommended way for an agent to
+  review: nothing reaches the team until the user publishes.
+- Changing a comment (`PUT .../comments/{id}`) and deleting one
+  (`DELETE .../comments/{id}?version=`) both need the comment's current `version`, so the
+  tool reads it first, in dry run too. `resolved` maps to `state` (`RESOLVED`/`OPEN`) for
+  a task and to `threadResolved` for a plain comment; with `task` in the same call, the
+  new severity decides. A DELETE goes through the adapter's `write` with an empty JSON
+  body, which Bitbucket ignores. Delete and discard carry the MCP destructive hint
+  (`DESTRUCTIVE_WRITE`).
 - File and line comments (2026-12-10) add an `anchor` to the same request. Bitbucket's
   anchor needs more than a path and a number: `lineType` (`ADDED`, `REMOVED`, `CONTEXT`),
   `fileType` (`TO` or `FROM`, the side the number counts on), `srcPath` for a moved file,

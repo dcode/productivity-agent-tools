@@ -458,5 +458,32 @@ class PullRequestWriteResult(WriteReport):
     project: str = Field(description="Project key of the repository.")
     repository: str = Field(description="Repository slug.")
     pull_request_id: int = Field(description="Pull request number.")
-    comment_id: int | None = Field(default=None, description="Identifier of a new comment.")
+    comment_id: int | None = Field(
+        default=None, description="Identifier of the comment added or changed."
+    )
+    draft_comments: int | None = Field(
+        default=None,
+        description="Draft comments a review published or discarded (or would have).",
+    )
     url: str | None = Field(default=None, description="Browser URL of the change, if known.")
+
+
+class PendingComment(BaseModel):
+    """One of the user's draft comments, seen only by them until the review is submitted."""
+
+    id: int | None = Field(default=None, description="Comment identifier.")
+    text: str = Field(description="Comment text in Markdown.")
+    task: bool = Field(default=False, description="True if it will be a task.")
+    reply_to: int | None = Field(
+        default=None, description="Comment it replies to, for a draft reply."
+    )
+    file: str | None = Field(default=None, description="File it is on, if any.")
+    line: int | None = Field(default=None, description="Line it is on, if any.")
+
+
+class PendingReview(BaseModel):
+    """The user's draft comments on a pull request."""
+
+    returned: int = Field(description="Number of draft comments included.")
+    more_available: bool = Field(description="True if the server has more threads.")
+    comments: list[PendingComment] = Field(description="The draft comments.")

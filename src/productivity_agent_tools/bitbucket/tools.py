@@ -1,8 +1,8 @@
 """MCP tool definitions for Bitbucket.
 
-Only bitbucket_create_branch, bitbucket_add_pull_request_comment and
-bitbucket_review_pull_request change anything in Bitbucket, and dry-run blocks
-all three.
+The tools annotated as writes change things in Bitbucket (branches, comments,
+reviews), and dry-run blocks every one of them; the reads they make first, to
+check and describe the change, still happen.
 """
 
 from mcp.server.mcpserver import MCPServer
@@ -21,6 +21,7 @@ from productivity_agent_tools.bitbucket.models import (
     DefaultProject,
     Deployment,
     MergeStatus,
+    PendingReview,
     ProjectList,
     PullRequestActivity,
     PullRequestChanges,
@@ -40,6 +41,7 @@ from productivity_agent_tools.errors import AgentToolsError
 from productivity_agent_tools.products import ToolContext
 from productivity_agent_tools.repeats import RepeatGuard
 from productivity_agent_tools.tooling import (
+    DESTRUCTIVE_WRITE,
     IDEMPOTENT_WRITE,
     READ,
     SESSION_SETTING,
@@ -554,6 +556,7 @@ def register_bitbucket_tools(
         path: str | None = None,
         line: int | None = None,
         side: str = "new",
+        pending: bool = False,
     ) -> PullRequestWriteResult:
         """Comment on a pull request, a file or one line of its diff, or reply. Visible to the team.
 
@@ -570,7 +573,13 @@ def register_bitbucket_tools(
         change (side=old, for removed lines, the "-" numbers). The line must be
         in the diff; if it is not, the error lists the lines that are. Leave
         out line to comment on the whole file. The result's message quotes the
-        line, so check it is the one you meant.
+        line, so check it is the one you meant. On a line comment, a fenced
+        ```suggestion block proposes replacement lines the author can apply.
+
+        With pending=true the comment is a draft of the user's review: only
+        the user sees it until bitbucket_submit_review publishes all drafts
+        at once (or bitbucket_discard_review deletes them). Prefer drafts when
+        reviewing code for the user, so they can read and edit them first.
 
         In dry-run mode nothing is sent and the result shows the request that
         would have been made. Call this once per comment: an identical comment
@@ -586,6 +595,7 @@ def register_bitbucket_tools(
             path: File to comment on, such as src/app.py; leave out for the pull request.
             line: Line of that file to comment on; leave out for the whole file.
             side: new (default) to count lines in the changed file, old in the old file.
+            pending: True to add a draft, seen only by the user until the review is submitted.
         """
         key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
         if line is not None and path is None:
@@ -602,14 +612,20 @@ def register_bitbucket_tools(
                 if path is not None
                 else None
             )
-            outcome = await bitbucket.add_comment(slug, number, text, key, reply_to, task, anchor)
+            outcome = await bitbucket.add_comment(
+                slug, number, text, key, reply_to, task, anchor, pending
+            )
             kind = "Task" if task else "Reply" if reply_to is not None else "Comment"
+            if pending:
+                kind = f"Draft {kind.lower()}"
             target = f"{key}/{slug} pull request {number}"
             done = (
                 f"{kind} added on {anchor.where} in {target}."
                 if anchor is not None
                 else f"{kind} added to {target}."
             )
+            if pending:
+                done += " Only the user sees it until the review is submitted."
             fields = report("add_task" if task else "add_comment", "Bitbucket", outcome, done)
             if anchor is not None and not outcome.sent:
                 fields["message"] = f"{fields['message']} It would go on {anchor.where}."
@@ -627,7 +643,19 @@ def register_bitbucket_tools(
                 }
             )
 
-        signature = ("add_comment", key, slug, number, reply_to, task, path, line, side, text)
+        signature = (
+            "add_comment",
+            key,
+            slug,
+            number,
+            reply_to,
+            task,
+            path,
+            line,
+            side,
+            pending,
+            text,
+        )
         return await once(guard, signature, send)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
@@ -675,3 +703,227 @@ def register_bitbucket_tools(
             )
 
         return await once(guard, ("review", key, slug, number, normalize_review(review)), send)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    @anticipated
+    async def bitbucket_update_pull_request_comment(
+        repository: str,
+        pull_request_id: int,
+        comment_id: int,
+        text: str | None = None,
+        task: bool | None = None,
+        resolved: bool | None = None,
+        project: str | None = None,
+    ) -> PullRequestWriteResult:
+        """Edit a pull-request comment, make it a task or not, or resolve or reopen it.
+
+        Visible to the team. Give any of text, task and resolved; what is left
+        out stays as it is.
+        Only the comment's author may change its text. resolved=true resolves
+        a task, or the thread of a plain comment; resolved=false reopens it.
+        Comment ids are in bitbucket_get_pull_request,
+        bitbucket_get_pull_request_activity and bitbucket_list_pull_request_tasks.
+
+        In dry-run mode nothing is sent and the result shows the request that
+        would have been made.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            pull_request_id: Pull request number within the repository.
+            comment_id: Id of the comment or task.
+            text: New comment text in Markdown; leave out to keep it.
+            task: true to make it a task, false a plain comment; leave out to keep it.
+            resolved: true to resolve, false to reopen; leave out to leave it.
+            project: Project key; leave out to use the default project.
+        """
+        key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
+
+        async def send() -> PullRequestWriteResult:
+            changes, outcome = await bitbucket.update_comment(
+                slug, number, comment_id, key, text, task, resolved
+            )
+            page = bitbucket.pull_request_url(key, slug, number)
+            return PullRequestWriteResult.model_validate(
+                {
+                    **report(
+                        "update_comment",
+                        "Bitbucket",
+                        outcome,
+                        f"Comment {comment_id} on {key}/{slug} pull request {number}: "
+                        f"{', '.join(changes)}.",
+                    ),
+                    "project": key,
+                    "repository": slug,
+                    "pull_request_id": number,
+                    "comment_id": comment_id,
+                    "url": f"{page}?commentId={comment_id}",
+                }
+            )
+
+        signature = ("update_comment", key, slug, number, comment_id, text, task, resolved)
+        return await once(guard, signature, send)
+
+    @server.tool(annotations=DESTRUCTIVE_WRITE)
+    @anticipated
+    async def bitbucket_delete_pull_request_comment(
+        repository: str,
+        pull_request_id: int,
+        comment_id: int,
+        project: str | None = None,
+    ) -> PullRequestWriteResult:
+        """Delete one of the user's pull-request comments or tasks. Cannot be undone.
+
+        Bitbucket refuses a comment that has replies, and someone else's
+        comment unless the user administers the repository. Delete only what
+        the user asked to delete.
+
+        In dry-run mode nothing is sent and the result shows the request that
+        would have been made.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            pull_request_id: Pull request number within the repository.
+            comment_id: Id of the comment or task.
+            project: Project key; leave out to use the default project.
+        """
+        key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
+
+        async def send() -> PullRequestWriteResult:
+            excerpt, outcome = await bitbucket.delete_comment(slug, number, comment_id, key)
+            return PullRequestWriteResult.model_validate(
+                {
+                    **report(
+                        "delete_comment",
+                        "Bitbucket",
+                        outcome,
+                        f'Comment {comment_id} ("{excerpt}") deleted from {key}/{slug} '
+                        f"pull request {number}.",
+                    ),
+                    "project": key,
+                    "repository": slug,
+                    "pull_request_id": number,
+                    "comment_id": comment_id,
+                    "url": bitbucket.pull_request_url(key, slug, number),
+                }
+            )
+
+        return await once(guard, ("delete_comment", key, slug, number, comment_id), send)
+
+    @server.tool(annotations=READ)
+    @anticipated
+    async def bitbucket_get_pending_review(
+        repository: str, pull_request_id: int, project: str | None = None
+    ) -> PendingReview:
+        """List the user's draft comments on a pull request: their review, not yet submitted.
+
+        Drafts are added with bitbucket_add_pull_request_comment and
+        pending=true, and only the user sees them until bitbucket_submit_review.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            pull_request_id: Pull request number within the repository.
+            project: Project key; leave out to use the default project.
+        """
+        return await bitbucket.pending_review(repository, pull_request_id, project)
+
+    @server.tool(annotations=WRITE)
+    @anticipated
+    async def bitbucket_submit_review(
+        repository: str,
+        pull_request_id: int,
+        review: str = "comment",
+        text: str | None = None,
+        reviewed_commit: str | None = None,
+        project: str | None = None,
+    ) -> PullRequestWriteResult:
+        """Publish all of the user's draft comments on a pull request at once. Visible to the team.
+
+        Optionally approve or mark as needing work in the same step, and add a
+        general comment summing up. Pass reviewed_commit (the latest_commit
+        from bitbucket_get_pull_request when you reviewed) so Bitbucket refuses
+        the review if new commits arrived since. Only submit when the user
+        asked to; otherwise leave the drafts for them to read.
+
+        In dry-run mode nothing is sent and the result shows the request that
+        would have been made.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            pull_request_id: Pull request number within the repository.
+            review: comment (default: no verdict), approve, or needs_work.
+            text: A general comment in Markdown to publish with the review.
+            reviewed_commit: Commit hash the review was made on.
+            project: Project key; leave out to use the default project.
+        """
+        key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
+
+        async def send() -> PullRequestWriteResult:
+            drafts, outcome = await bitbucket.submit_review(
+                slug, number, key, review, text, reviewed_commit
+            )
+            verdict = outcome.payload.get("participantStatus")
+            said = (
+                f", and the pull request is now {_REVIEW_WORDS[verdict]} by the user"
+                if (isinstance(verdict, str))
+                else ""
+            )
+            return PullRequestWriteResult.model_validate(
+                {
+                    **report(
+                        "submit_review",
+                        "Bitbucket",
+                        outcome,
+                        f"Review submitted on {key}/{slug} pull request {number}: {drafts} "
+                        f"draft comment{'' if drafts == 1 else 's'} published{said}.",
+                    ),
+                    "project": key,
+                    "repository": slug,
+                    "pull_request_id": number,
+                    "draft_comments": drafts,
+                    "url": bitbucket.pull_request_url(key, slug, number),
+                }
+            )
+
+        signature = ("submit_review", key, slug, number, review, text, reviewed_commit)
+        return await once(guard, signature, send)
+
+    @server.tool(annotations=DESTRUCTIVE_WRITE)
+    @anticipated
+    async def bitbucket_discard_review(
+        repository: str, pull_request_id: int, project: str | None = None
+    ) -> PullRequestWriteResult:
+        """Delete all of the user's draft comments on a pull request. Cannot be undone.
+
+        Only drafts (pending comments) go; published comments stay. Discard
+        only when the user asked to.
+
+        In dry-run mode nothing is sent and the result shows the request that
+        would have been made.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            pull_request_id: Pull request number within the repository.
+            project: Project key; leave out to use the default project.
+        """
+        key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
+
+        async def send() -> PullRequestWriteResult:
+            drafts, outcome = await bitbucket.discard_review(slug, number, key)
+            return PullRequestWriteResult.model_validate(
+                {
+                    **report(
+                        "discard_review",
+                        "Bitbucket",
+                        outcome,
+                        f"Review discarded on {key}/{slug} pull request {number}: {drafts} "
+                        f"draft comment{'' if drafts == 1 else 's'} deleted.",
+                    ),
+                    "project": key,
+                    "repository": slug,
+                    "pull_request_id": number,
+                    "draft_comments": drafts,
+                    "url": bitbucket.pull_request_url(key, slug, number),
+                }
+            )
+
+        return await once(guard, ("discard_review", key, slug, number), send)
