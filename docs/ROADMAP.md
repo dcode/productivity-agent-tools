@@ -7,7 +7,8 @@ Last updated: 2026-12-10.
 
 ## Where things stand
 
-- **Bitbucket comments, reviews, builds and pull requests; Jira next (branch
+- **Bitbucket comments, reviews, builds and pull requests; Jira sprints and custom
+  fields (branch
   `claude/nifty-cerf-0a7x09`, from `main` at `a6323e6`, 2026-12-10). Start here.**
   Asked for on 2026-12-10, in order: pull-request comments, then a tool to post a
   build, then any Bitbucket or Jira items under "Later". Focus is **Jira and Bitbucket
@@ -26,8 +27,8 @@ Last updated: 2026-12-10.
     - `bitbucket_report_build` (build status on a commit or a PR's latest commit) and
       `bitbucket_report_code_insights` (report plus annotations on diff lines), and
       `bitbucket_get_code_insights` to read them back (hidden by `ci = false`); both
-      reporting tools
-      are usable from `call --no-dry-run` in a script and stay on with `ci = false`.
+      reporting tools are usable from `call --no-dry-run` in a script and stay on with
+      `ci = false`.
       Limits checked in `bitbucket/reports.py`.
     - `bitbucket_create_pull_request` (target from the branching model, title from the
       Jira issue, default reviewers added) and `bitbucket_get_file` (numbered lines at
@@ -43,9 +44,17 @@ Last updated: 2026-12-10.
   - **Tabled (user, 2026-12-10):** OneDrive, Teams transcripts and Copilot meeting notes.
     The note-taking app is "Copilot DOD"; a test meeting produced nothing the user could
     find. The proposal stays under "Later".
-  - **In progress when this was written:** Jira sprints (list a board's sprints, move
-    issues into a sprint or to the backlog) and custom fields, on a separate worktree
-    branch, to be merged here.
+  - **Jira, built the same day (merged from a worktree branch):**
+    - Sprints: `jira_list_sprints` (by project or board name/id; active, future,
+      closed or all), `jira_move_to_sprint` (sprint by id, or by name among open sprints;
+      ambiguous, closed or unknown names refused with candidates),
+      `jira_move_to_backlog`; `jira_get_issue` shows the issue's sprints. Agile API at
+      `{path}/rest/agile/1.0`; helpers in `jira/sprints.py`.
+    - Custom fields: `jira_get_issue(custom_fields=[names or ids, or "all"])` returns
+      them with simplified values; `jira_edit_issue` and `jira_create_issue` take
+      `custom_fields` by screen name or id for text, number, single and multi choice,
+      user(s), date, datetime and labels. Other types are refused with the reason.
+      Logic in `jira/custom.py`.
   - **Not yet seen live** (all from the 10.5 OpenAPI spec): see "Confirm against the real
     servers"; the riskiest guesses are the review's `participantStatus` case and the
     JSON diff's shape.
@@ -664,7 +673,12 @@ Last updated: 2026-12-10.
 - [x] Bitbucket draft reviews (pending comments, submit, discard); edit, resolve, reopen
       and delete comments and tasks
 - [x] Bitbucket build statuses and Code Insights reports, for CI run on the user's machine
-- [x] Bitbucket: open a pull request; read a file's numbered lines at any ref
+- [x] Bitbucket: open a pull request; read a file's numbered lines at any ref; read Code
+      Insights reports and findings
+- [x] Jira sprints: list a board's or project's sprints, move issues into a sprint or to
+      the backlog
+- [x] Jira custom fields: read by name or id (or all), set the simple kinds on edit and
+      create
 - [x] Jira and Bitbucket together: `jira_get_issue_pull_requests` (Development panel plus
       commits that mention the key), Jira details in `bitbucket_get_pull_request_issues`
 - [x] Safety: `dry_run` on by default, MCP read/write annotations, 30-second repeat suppression
@@ -717,6 +731,15 @@ chance comes up and tick it here.
 - [ ] `bitbucket_create_pull_request` (dry run first): target, title and default
       reviewers as expected; a real one, then `draft=true` (needs 8.18+).
 - [ ] `bitbucket_get_file` on a file, a folder and a binary file.
+- [ ] `jira_list_sprints project=<KEY>`: compare with the board in the browser. Assumed,
+      not in the spec: the paging wrapper (`values`, `isLast`) on `board` and
+      `board/{id}/sprint`.
+- [ ] `jira_move_to_sprint` by name (dry run, then real), and `jira_move_to_backlog`.
+- [ ] `jira_get_issue` on an issue in a sprint: `sprints` shows its name (the Sprint
+      field's text form `Sprint@...[name=..]` is parsed; a name with a comma is cut).
+- [ ] `jira_get_issue custom_fields='["all"]'`, then setting one choice, one user and
+      one date field with `jira_edit_issue` (dry run first). Assumed: schema type names
+      and the write shapes (`{"id"}` options, `{"name"}` users, `YYYY-MM-DD` dates).
 - [ ] `bitbucket_search_code`, once the server's search index stops returning 503
 - [ ] `call --field` colouring, viewed in a real terminal
 - [ ] The new Bitbucket reads, through `scripts/smoke-test.sh` (fill in the new placeholders):
@@ -1249,10 +1272,11 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   - Whether scripted use of the helpdesk is within the acceptable-use policy; ask before
     building writes.
   - Reading the checked-out item's variables (what was asked for) on an existing request.
-- **Sprints:** put an issue in a sprint by name (needs the board API to find the sprint's
-  id), and list a board's sprints.
-- **Other custom Jira fields** (`customfield_*`), read and set through the same screen
-  metadata.
+- **More Jira agile:** ranking within a sprint, more than 50 issues per move, choosing a
+  closed sprint. (Sprints done 2026-12-10.)
+- **More custom Jira fields:** cascading selects, versions, groups, and adding to or
+  removing from a list field rather than replacing it. (The simple kinds done
+  2026-12-10.)
 - **More Bitbucket:** applying a
   comment's ```suggestion (`POST .../comments/{id}/apply-suggestion`); merging a pull
   request behind `dry_run`. (Done 2026-12-10: file and line comments, drafts, edit,
