@@ -458,7 +458,8 @@ keeps writes behind a dry-run switch that is on by default.
 ### Write safety
 
 - Jira writes in this version are add comment, transition issue (with an optional
-  resolution), log work, assign, edit issue, create issue and link issues.
+  resolution), log work, assign, edit issue, create issue, link issues, and move issues
+  into a sprint or to the backlog.
   Bitbucket writes
   are add a pull-request comment (new, reply or task) and set the user's review (approve,
   needs work, or neither). The ServiceNow write is open an incident
@@ -512,10 +513,10 @@ keeps writes behind a dry-run switch that is on by default.
 - Tools carry MCP read and write annotations so the host's approval mode applies as well.
 - Repeat suppression keys on (issue, comment text), (issue, transition), (issue, duration,
   start, comment), (issue, resolved username), (issue, requested edits), (project, issue type, fields),
-  (issue, relation, other issue), (form, answers), (pull request,
-  parent comment, task flag, comment text) or (pull request, review) with a 30-second window
-  (`repeats.py`). Simultaneous repeats share one in-flight result. Each product has its own
-  guard.
+  (issue, relation, other issue), (issues, sprint id), (issues, backlog), (form, answers),
+  (pull request, parent comment, task flag, comment text) or (pull request, review) with a
+  30-second window (`repeats.py`). Simultaneous repeats share one in-flight result. Each
+  product has its own guard (Jira a second one for the sprint moves, whose result differs).
 - `writes.py` holds what every product's writes share: `WriteRequest`, the `WriteReport`
   base model that each product's result extends (Jira adds the issue key, Bitbucket the
   pull request and new comment id), the dry-run message, and the repeat wrapper.
@@ -561,8 +562,28 @@ keeps writes behind a dry-run switch that is on by default.
   `story_points` (a negative number clears it) and check each against the screen like any
   other field. A create that lacks only these says which parameter to pass. For reading,
   the ids come from `rest/api/2/field`, asked once per server run; a server without them
-  reads issues as before. Sprints are not set here: that needs the board API to turn a
-  sprint name into an id.
+  reads issues as before. The Sprint field (`...:gh-sprint`) is found the same way and
+  read into `sprints` (names), from either the `Sprint@...[id=..,name=..,...]` text Data
+  Center's API v2 sends or objects with a `name`. Sprints are not set through screens:
+  see the next point.
+- **Sprints (2026-12-10)** go through Jira Software's agile API, `rest/agile/1.0` beside
+  `rest/api/2` under the same `path`. Boards come from `GET board` with `type=scrum` and
+  `projectKeyOrId` and/or `name` (a project means all its scrum boards; a board id is read
+  with `GET board/{id}` and a kanban board is refused), sprints from
+  `GET board/{id}/sprint?state=...`, each sprint once across boards. Lists are paged with
+  `startAt`/`maxResults` and read until `isLast` is not `false`, at most 20 pages. The spec
+  (11.0.2) gives these lists' 200 schema as the bare `BoardBean`/`SprintBean`; the page
+  wrapper (`values`, `isLast`) is Atlassian's documented paging and is read defensively.
+  `jira_list_sprints` orders closed sprints by completion (or end) date, then active, then
+  future in board order, and cuts the oldest. `jira_move_to_sprint` resolves a name among
+  the active and future sprints only: exact name first, else a single partial match;
+  several are refused with their ids, and a name that only matches a closed sprint is
+  refused as closed. A numeric value is a sprint id (`GET sprint/{id}`), refused when
+  closed. The move is `POST sprint/{id}/issue` with `{"issues": [keys]}` (204), and
+  `jira_move_to_backlog` is `POST backlog/issue` with the same body, which takes issues out
+  of every active and future sprint. Both take 1 to 50 keys (Jira's limit). Their results
+  are `SprintMoveResult` (the keys, sprint name and id) with a repeat guard of their own;
+  the sprint is resolved before the guard, so a name and its id count as one change.
 - Links read as a sentence: (key, relation, other key). The relation may be a link type's
   name, its outward wording or its inward wording. An inward wording swaps the ends. The
   request puts the sentence's first issue in `inwardIssue`, because Jira treats

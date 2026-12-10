@@ -75,6 +75,10 @@ class IssueDetail(IssueSummary):
         default=None, description="For an epic, its short name (Epic Name)."
     )
     story_points: float | None = Field(default=None, description="Estimate in story points.")
+    sprints: list[str] = Field(
+        default_factory=list,
+        description="Names of the sprints the issue is in or has been in, closed ones included.",
+    )
     comments: list[Comment] = Field(
         default_factory=list, description="Most recent comments, oldest first."
     )
@@ -171,6 +175,55 @@ class WriteResult(WriteReport):
     created_id: str | None = Field(
         default=None, description="Identifier of the comment or worklog created, if any."
     )
+
+
+class Board(BaseModel):
+    """A Jira Software board."""
+
+    id: int = Field(description="Board id.")
+    name: str = Field(description="Board name.")
+    type: str | None = Field(default=None, description="scrum or kanban; only scrum has sprints.")
+
+
+class Sprint(BaseModel):
+    """A sprint on a scrum board."""
+
+    id: int = Field(description="Sprint id; jira_move_to_sprint accepts it as well as the name.")
+    name: str = Field(description="Sprint name.")
+    state: str = Field(description="future, active or closed.")
+    start_date: str | None = Field(default=None, description="Planned start (ISO 8601).")
+    end_date: str | None = Field(default=None, description="Planned end (ISO 8601).")
+    complete_date: str | None = Field(
+        default=None, description="When the sprint was completed (ISO 8601), once closed."
+    )
+    goal: str | None = Field(default=None, description="The sprint goal, if one is set.")
+    board_id: int | None = Field(
+        default=None, description="Id of the board that lists the sprint, or that it was made on."
+    )
+    board: str | None = Field(default=None, description="Name of that board, when known.")
+
+
+class SprintList(BaseModel):
+    """The sprints of one or more scrum boards."""
+
+    boards: list[Board] = Field(description="The scrum boards whose sprints were listed.")
+    state: str = Field(description="The sprint states asked for, such as active,future.")
+    total: int = Field(description="Number of sprints found in those states.")
+    returned: int = Field(description="Number of sprints included in this result.")
+    sprints: list[Sprint] = Field(
+        description="Closed sprints by completion, then active ones, then future ones in "
+        "backlog order. When there are more than asked for, the oldest are left out."
+    )
+
+
+class SprintMoveResult(WriteReport):
+    """Outcome of moving issues into a sprint or to the backlog."""
+
+    issue_keys: list[str] = Field(description="The issues moved.")
+    sprint: str | None = Field(
+        default=None, description="Name of the sprint they were moved to; None for the backlog."
+    )
+    sprint_id: int | None = Field(default=None, description="Id of that sprint.")
 
 
 class Worklog(BaseModel):

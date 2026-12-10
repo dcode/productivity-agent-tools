@@ -189,6 +189,11 @@ STORY_POINTS = AgileField(
     "Story Points", "story_points", names=frozenset({"story points", "story point estimate"})
 )
 AGILE_FIELDS: tuple[AgileField, ...] = (EPIC_NAME, EPIC_LINK, STORY_POINTS)
+"""The Jira Software fields the edit and create tools set."""
+# Read only: issues change sprint through the agile API (jira_move_to_sprint), not a screen.
+SPRINT = AgileField("Sprint", "sprints", custom_suffix=":gh-sprint")
+READ_AGILE_FIELDS: tuple[AgileField, ...] = (*AGILE_FIELDS, SPRINT)
+"""The Jira Software fields ``jira_get_issue`` shows."""
 
 
 def find_agile(fields: dict[str, FieldMeta], kind: AgileField) -> FieldMeta | None:

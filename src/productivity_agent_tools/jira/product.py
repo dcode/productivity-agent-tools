@@ -11,7 +11,8 @@ from productivity_agent_tools.products import RemoteProduct
 INSTRUCTIONS: str = (
     "The jira_ tools work with the user's self-hosted Jira. Reads are safe to call freely. "
     "jira_add_comment, jira_transition_issue, jira_log_work, jira_assign_issue, "
-    "jira_edit_issue, jira_create_issue and jira_link_issues change team-visible data: "
+    "jira_edit_issue, jira_create_issue, jira_link_issues, jira_move_to_sprint and "
+    "jira_move_to_backlog change team-visible data: "
     "confirm exactly what will change with the user before calling them. When a write result says "
     "DRY RUN, nothing was changed; tell the user so and do not claim the update was made. "
     "Make each write call exactly once; if a script calls a tool, do not run the script's "

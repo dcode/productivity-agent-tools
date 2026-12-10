@@ -217,6 +217,61 @@ DEV_STATUS: dict[str, Any] = {
 }
 
 
+AGILE = "/jira/rest/agile/1.0"
+BOARDS: list[dict[str, Any]] = [
+    {"id": 1, "name": "ABC board", "type": "scrum"},
+    {"id": 2, "name": "ABC kanban", "type": "kanban"},
+    {"id": 3, "name": "Platform team", "type": "scrum"},
+    {"id": 4, "name": "XYZ board", "type": "scrum"},
+]
+BOARD_PROJECTS: dict[int, str] = {1: "ABC", 2: "ABC", 3: "ABC", 4: "XYZ"}
+
+
+def _sprint(sprint_id: int, name: str, state: str) -> dict[str, Any]:
+    return {"id": sprint_id, "self": f"{AGILE}/sprint/{sprint_id}", "name": name, "state": state}
+
+
+SHARED_SPRINT = _sprint(14, "Shared", "future")
+SPRINTS: dict[int, list[dict[str, Any]]] = {
+    1: [
+        {**_sprint(10, "Sprint 1", "closed"), "completeDate": "2026-10-15T17:00:00.000+02:00"},
+        {**_sprint(11, "Sprint 2", "closed"), "completeDate": "2026-10-29T17:00:00.000+01:00"},
+        {
+            **_sprint(12, "Sprint 3", "active"),
+            "startDate": "2026-10-30T09:00:00.000+01:00",
+            "endDate": "2026-11-12T17:00:00.000+01:00",
+            "originBoardId": 1,
+            "goal": "Ship uploads",
+        },
+        _sprint(13, "Sprint 4", "future"),
+        SHARED_SPRINT,
+    ],
+    3: [
+        {**_sprint(32, "Platform 6", "closed"), "endDate": "2026-11-01T17:00:00.000+01:00"},
+        _sprint(30, "Platform 7", "active"),
+        SHARED_SPRINT,
+        _sprint(31, "Sprint 4", "future"),
+    ],
+    4: [_sprint(40, "XYZ Sprint 1", "active")],
+}
+AGILE_PAGE_SIZE = 2
+
+
+def _agile_page(items: list[dict[str, Any]], params: httpx.QueryParams) -> httpx.Response:
+    """Answer one page of an agile list, two items at a time whatever was asked."""
+    start = int(params.get("startAt", "0"))
+    end = start + min(AGILE_PAGE_SIZE, int(params.get("maxResults", "50")))
+    return httpx.Response(
+        200,
+        json={
+            "maxResults": end - start,
+            "startAt": start,
+            "isLast": end >= len(items),
+            "values": items[start:end],
+        },
+    )
+
+
 class FakeJira:
     """Records requests and answers like the proxy plus Jira would."""
 
@@ -287,7 +342,41 @@ class FakeJira:
                     if wanted in p.get("name", "") or wanted in p["displayName"].casefold()
                 ],
             )
+        if path.startswith(AGILE):
+            return self.agile(request, path.removeprefix(AGILE))
         return httpx.Response(404, json={"errorMessages": ["Issue Does Not Exist"]})
+
+    def agile(self, request: httpx.Request, path: str) -> httpx.Response:
+        """Answer Jira Software's agile API: boards, their sprints, and moving issues."""
+        params = request.url.params
+        parts = path.strip("/").split("/")
+        if request.method == "POST":
+            if parts[0] in ("sprint", "backlog") and parts[-1] == "issue":
+                return httpx.Response(204)
+        elif path == "/board":
+            project = params.get("projectKeyOrId")
+            boards = [
+                b
+                for b in BOARDS
+                if project in (None, BOARD_PROJECTS[b["id"]])
+                and params.get("type", b["type"]) == b["type"]
+                and params.get("name", "").casefold() in b["name"].casefold()
+            ]
+            return _agile_page(boards, params)
+        elif parts[0] == "board" and len(parts) == 2:
+            for board in BOARDS:
+                if str(board["id"]) == parts[1]:
+                    return httpx.Response(200, json=board)
+        elif parts[0] == "board" and parts[2:] == ["sprint"]:
+            states = params["state"].split(",")
+            listed = SPRINTS.get(int(parts[1]), [])
+            return _agile_page([s for s in listed if s["state"] in states], params)
+        elif parts[0] == "sprint" and len(parts) == 2:
+            for listed in SPRINTS.values():
+                for sprint in listed:
+                    if str(sprint["id"]) == parts[1]:
+                        return httpx.Response(200, json=sprint)
+        return httpx.Response(404, json={"errorMessages": ["Does not exist"]})
 
     def writes(self) -> list[httpx.Request]:
         return [r for r in self.requests if r.method != "GET"]

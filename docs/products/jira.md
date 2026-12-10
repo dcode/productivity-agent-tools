@@ -1,7 +1,7 @@
 # Jira
 
 Jira Data Center: reads, plus comments, transitions, worklogs, assignment,
-edits, new issues and links. Writes are blocked while `dry_run` is on.
+edits, new issues, links and sprints. Writes are blocked while `dry_run` is on.
 
 ## Setup
 
@@ -36,7 +36,7 @@ edit them under `[jira.presets]`.
 | `jira_list_presets` | read | Named JQL queries from your config |
 | `jira_run_preset` | read | Run a preset, return compact rows |
 | `jira_search` | read | Ad-hoc JQL, return compact rows |
-| `jira_get_issue` | read | One issue with description, every standard field and newest comments |
+| `jira_get_issue` | read | One issue with description, every standard field, its sprints and newest comments |
 | `jira_list_transitions` | read | Workflow transitions available on an issue |
 | `jira_add_comment` | write | Add a comment (Jira wiki markup) |
 | `jira_transition_issue` | write | Move an issue through a transition, with a resolution if it takes one |
@@ -49,6 +49,9 @@ edit them under `[jira.presets]`.
 | `jira_create_issue` | write | Create an issue, epic, story in an epic, or sub-task, with the standard fields and story points |
 | `jira_list_link_types` | read | Kinds of issue links, with both wordings |
 | `jira_link_issues` | write | Link two issues, read as a sentence: "ABC-1 blocks ABC-2" |
+| `jira_list_sprints` | read | Sprints of a project's scrum boards, or of one board (`project`, `board`, `state`, `max_results`) |
+| `jira_move_to_sprint` | write | Put issues in an active or future sprint, given by name or id (`keys`, `sprint`, `project`, `board`) |
+| `jira_move_to_backlog` | write | Take issues out of their active or future sprint (`keys`) |
 
 ## How the writes behave
 
@@ -65,6 +68,17 @@ any other issue joins an epic with `epic` (the epic's key), a sub-task takes
 `parent`, and `story_points` sets the estimate. These are custom fields whose
 ids differ on every server; they are found by their type, so nothing needs
 configuring. `jira_get_issue` shows them too.
+
+Sprints live on scrum boards. `jira_list_sprints` takes a project key, which
+covers every scrum board in the project, or one board's name or id, and lists
+the active and future sprints unless `state` asks for `closed` or `all`.
+`jira_move_to_sprint` takes a sprint's id, or its name looked up among the
+open sprints of the project's (or the board's) scrum boards: the exact name in
+any letter case, else a part only one sprint's name has. A name that matches
+several sprints or none is refused with the sprints listed, and a closed sprint
+is never used, since Jira only takes issues into active and future ones. The
+sprint is looked up even in dry-run. `jira_move_to_backlog` takes issues out of
+their open sprint. Both move up to 50 issues at once.
 
 `jira_assign_issue` only assigns someone Jira allows on that issue. A name that
 matches more than one person is refused with the candidates listed, and the

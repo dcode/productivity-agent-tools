@@ -14,6 +14,7 @@ from productivity_agent_tools.jira.fields import (
     AGILE_FIELDS,
     EPIC_LINK,
     EPIC_NAME,
+    READ_AGILE_FIELDS,
     STORY_POINTS,
     FieldMeta,
     check_label,
@@ -28,6 +29,7 @@ from productivity_agent_tools.jira.fields import (
 )
 from productivity_agent_tools.jira.models import (
     Assignee,
+    Board,
     Comment,
     CreateFields,
     EditFields,
@@ -37,11 +39,25 @@ from productivity_agent_tools.jira.models import (
     IssueTypeInfo,
     LinkType,
     SearchResult,
+    Sprint,
+    SprintList,
     Transition,
     Worklog,
     WorklogList,
 )
 from productivity_agent_tools.jira.settings import JiraSettings
+from productivity_agent_tools.jira.sprints import (
+    MAX_ISSUES_PER_MOVE,
+    OPEN_STATES,
+    best_matches,
+    in_order,
+    listed_boards,
+    listed_sprints,
+    parse_board,
+    parse_sprint,
+    sprint_names,
+    sprint_states,
+)
 from productivity_agent_tools.payload import JsonObject
 from productivity_agent_tools.payload import as_object as _object
 from productivity_agent_tools.payload import number as _number
@@ -77,6 +93,10 @@ _DURATION = re.compile(r"^(\d+(\.\d+)?[wdhm])(\s+\d+(\.\d+)?[wdhm])*$")
 _ME: frozenset[str] = frozenset({"me", "myself", "self", "current user", "currentuser()"})
 _NOBODY: frozenset[str] = frozenset({"none", "nobody", "unassigned", "unassign", ""})
 MAX_CANDIDATES: int = 10
+_AGILE_PAGE: int = 50
+_AGILE_MAX_PAGES: int = 20
+"""At most 1000 boards or sprints are read from one list, so a server that never says
+``isLast`` cannot keep the tool reading."""
 
 
 _PROJECT_KEY = re.compile(r"^[A-Z][A-Z0-9_]+$")
@@ -222,6 +242,29 @@ def normalize_issue_key(key: str) -> str:
     return normalized
 
 
+def normalize_issue_keys(keys: Sequence[str]) -> list[str]:
+    """Validate and normalize the issues of one move, dropping repeats.
+
+    Args:
+        keys: Issue keys as given.
+
+    Returns:
+        The upper-cased keys, in the order given.
+
+    Raises:
+        AgentToolsError: If there are none, more than Jira moves at once, or one is malformed.
+    """
+    normalized = list(dict.fromkeys(normalize_issue_key(key) for key in keys))
+    if not normalized:
+        raise AgentToolsError("Give at least one issue key.")
+    if len(normalized) > MAX_ISSUES_PER_MOVE:
+        raise AgentToolsError(
+            f"Jira moves at most {MAX_ISSUES_PER_MOVE} issues at once; {len(normalized)} were "
+            "given. Split them into several calls."
+        )
+    return normalized
+
+
 def _names(source: JsonValue) -> list[str]:
     """List the names of a decoded array of named objects, such as components.
 
@@ -309,6 +352,7 @@ class JiraClient:
         self._core = core
         self._settings = settings
         self._api = f"{settings.path}/rest/api/2"
+        self._agile = f"{settings.path}/rest/agile/1.0"
         self._agile_ids: dict[str, str] | None = None
 
     @property
@@ -402,7 +446,8 @@ class JiraClient:
         will not list its fields, simply has none.
 
         Returns:
-            Field ids by tool parameter name: ``epic_name``, ``epic``, ``story_points``.
+            Field ids by tool parameter name: ``epic_name``, ``epic``, ``story_points``,
+            and ``sprints`` for the Sprint field, which is only read.
         """
         if self._agile_ids is None:
             try:
@@ -412,7 +457,7 @@ class JiraClient:
             found: dict[str, str] = {}
             for item in listed:
                 field_id = _text(item, "id")
-                for kind in AGILE_FIELDS:
+                for kind in READ_AGILE_FIELDS:
                     matches = kind.matches(
                         _text(item, "name") or "", _text(item, "schema", "custom")
                     )
@@ -471,6 +516,7 @@ class JiraClient:
             epic=_text(fields, agile.get("epic", "")),
             epic_name=_text(fields, agile.get("epic_name", "")),
             story_points=points if isinstance(points, int | float) else None,
+            sprints=sprint_names(fields.get(agile.get("sprints", ""))),
             comments=[
                 Comment(
                     id=_text(c, "id") or "",
@@ -1265,3 +1311,233 @@ class JiraClient:
             for detail in _objects(_value(body, "detail"))
             for pull in _objects(detail.get("pullRequests"))
         ]
+
+    async def _agile_pages(self, path: str, params: dict[str, str | int]) -> list[JsonObject]:
+        """Read every page of an agile API list, such as a board's sprints.
+
+        Args:
+            path: The list resource.
+            params: Its filters; ``startAt`` and ``maxResults`` are added.
+
+        Returns:
+            The items of every page, up to 1000.
+
+        Raises:
+            AgentToolsError: If a request fails.
+        """
+        found: list[JsonObject] = []
+        for _ in range(_AGILE_MAX_PAGES):
+            body = await self._core.get(
+                path, params={**params, "startAt": len(found), "maxResults": _AGILE_PAGE}
+            )
+            items = _objects(_value(body, "values"))
+            found.extend(items)
+            if _value(body, "isLast") is not False or not items:
+                break
+        return found
+
+    async def boards(self, project: str | None = None, board: str | None = None) -> list[Board]:
+        """Find the scrum boards a sprint request is about.
+
+        Args:
+            project: Project key; every scrum board of the project is used.
+            board: A board's name or id. An id wins over the project; a name is
+                looked for among the project's boards when both are given.
+
+        Returns:
+            The boards, at least one.
+
+        Raises:
+            AgentToolsError: If neither is given, nothing matches, a name matches
+                several boards, the board has no sprints, or a request fails.
+        """
+        wanted = " ".join((board or "").split())
+        key = normalize_project_key(project) if project and project.strip() else None
+        if wanted.isdigit():
+            body = _object(await self._core.get(f"{self._agile}/board/{wanted}"), "board")
+            found = parse_board(body)
+            if found is None:
+                raise AgentToolsError(f"Jira did not describe board {wanted}.")
+            if found.type not in (None, "scrum"):
+                raise AgentToolsError(
+                    f"Board '{found.name}' is a {found.type} board, which has no sprints. "
+                    "Give a scrum board, or the project key to use its scrum boards."
+                )
+            return [found]
+        if not wanted and key is None:
+            raise AgentToolsError(
+                "Give the project key (such as ABC), or the scrum board's name or id."
+            )
+        params: dict[str, str | int] = {"type": "scrum"}
+        if key is not None:
+            params["projectKeyOrId"] = key
+        if wanted:
+            params["name"] = wanted
+        listed = [
+            found
+            for item in await self._agile_pages(f"{self._agile}/board", params)
+            if (found := parse_board(item)) is not None
+        ]
+        if not wanted:
+            if not listed:
+                raise AgentToolsError(
+                    f"{key} has no scrum board, so it has no sprints. Ask the user which "
+                    "board plans its work."
+                )
+            return listed
+        within = f" in {key}" if key else ""
+        matches = best_matches(listed, wanted, lambda b: b.name)
+        if not matches:
+            raise AgentToolsError(
+                f"No scrum board{within} is named '{wanted}'. Give the project key instead, "
+                "to use its scrum boards, or the board's id."
+            )
+        if len(matches) > 1:
+            raise AgentToolsError(
+                f"'{wanted}' matches more than one scrum board{within}: "
+                f"{listed_boards(matches)}. Ask the user which one, then pass its id."
+            )
+        return matches
+
+    async def _board_sprints(self, boards: Sequence[Board], states: str) -> list[Sprint]:
+        """List the sprints of several boards, each sprint once.
+
+        Args:
+            boards: The scrum boards.
+            states: Sprint states as Jira takes them, such as ``active,future``.
+
+        Returns:
+            The sprints, ordered as ``in_order`` describes.
+
+        Raises:
+            AgentToolsError: If a request fails.
+        """
+        found: dict[int, Sprint] = {}
+        for board in boards:
+            path = f"{self._agile}/board/{board.id}/sprint"
+            for item in await self._agile_pages(path, {"state": states}):
+                sprint = parse_sprint(item, board)
+                if sprint is not None:
+                    found.setdefault(sprint.id, sprint)
+        return in_order(list(found.values()))
+
+    async def list_sprints(
+        self,
+        project: str | None = None,
+        board: str | None = None,
+        state: str = OPEN_STATES,
+        max_results: int = 50,
+    ) -> SprintList:
+        """List the sprints of a project's scrum boards, or of one board.
+
+        Args:
+            project: Project key.
+            board: A board's name or id.
+            state: ``active``, ``future``, ``closed``, a comma-separated mix, or ``all``.
+            max_results: Most sprints to return, at most 100; the oldest are left out.
+
+        Returns:
+            The boards and their sprints.
+
+        Raises:
+            AgentToolsError: If a value is invalid, no board matches, or a request fails.
+        """
+        states = sprint_states(state)
+        boards = await self.boards(project, board)
+        sprints = await self._board_sprints(boards, states)
+        kept = sprints[-max(1, min(max_results, MAX_RESULTS_LIMIT)) :]
+        return SprintList(
+            boards=boards, state=states, total=len(sprints), returned=len(kept), sprints=kept
+        )
+
+    async def find_sprint(
+        self, sprint: str, project: str | None = None, board: str | None = None
+    ) -> Sprint:
+        """Find the open sprint issues should go into.
+
+        A closed sprint is never chosen: Jira only takes issues into active and
+        future sprints.
+
+        Args:
+            sprint: The sprint's id, or its name: the exact name in any letter case,
+                or a part of it that only one open sprint's name has.
+            project: Project key whose scrum boards hold the sprint; a name needs
+                this or the board.
+            board: The board's name or id.
+
+        Returns:
+            The sprint.
+
+        Raises:
+            AgentToolsError: If the sprint is unknown, ambiguous or closed, or a
+                request fails.
+        """
+        wanted = " ".join(sprint.split())
+        if not wanted:
+            raise AgentToolsError("Give the sprint's name or id.")
+        if wanted.isdigit():
+            body = _object(await self._core.get(f"{self._agile}/sprint/{wanted}"), "sprint")
+            found = parse_sprint(body)
+            if found is None:
+                raise AgentToolsError(f"Jira did not describe sprint {wanted}.")
+            if found.state == "closed":
+                raise AgentToolsError(
+                    f"Sprint '{found.name}' (id {found.id}) is closed, and Jira only takes "
+                    "issues into active or future sprints. Ask the user which open sprint."
+                )
+            return found
+        boards = await self.boards(project, board)
+        open_sprints = await self._board_sprints(boards, OPEN_STATES)
+        matches = best_matches(open_sprints, wanted, lambda s: s.name)
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            raise AgentToolsError(
+                f"'{wanted}' matches more than one open sprint: {listed_sprints(matches)}. "
+                "Ask the user which one, then pass its id."
+            )
+        closed = best_matches(await self._board_sprints(boards, "closed"), wanted, lambda s: s.name)
+        if closed:
+            raise AgentToolsError(
+                f"'{wanted}' is a closed sprint ({listed_sprints(closed)}), and Jira only "
+                "takes issues into active or future sprints. Ask the user which open sprint."
+            )
+        raise AgentToolsError(
+            f"No open sprint on {listed_boards(boards)} is named '{wanted}'. Open sprints: "
+            f"{listed_sprints(open_sprints)}."
+        )
+
+    async def move_to_sprint(self, keys: Sequence[str], sprint: Sprint) -> WriteOutcome:
+        """Put issues in a sprint found by ``find_sprint`` (blocked when dry-run is on).
+
+        Jira takes them out of the open sprint they were in, if any.
+
+        Args:
+            keys: Issue keys, 50 at most.
+            sprint: The sprint.
+
+        Returns:
+            The write outcome.
+
+        Raises:
+            AgentToolsError: If a key is invalid or the request fails.
+        """
+        issues: list[JsonValue] = list(normalize_issue_keys(keys))
+        return await self._core.write(
+            "POST", f"{self._agile}/sprint/{sprint.id}/issue", {"issues": issues}
+        )
+
+    async def move_to_backlog(self, keys: Sequence[str]) -> WriteOutcome:
+        """Take issues out of every active and future sprint (blocked when dry-run is on).
+
+        Args:
+            keys: Issue keys, 50 at most.
+
+        Returns:
+            The write outcome.
+
+        Raises:
+            AgentToolsError: If a key is invalid or the request fails.
+        """
+        issues: list[JsonValue] = list(normalize_issue_keys(keys))
+        return await self._core.write("POST", f"{self._agile}/backlog/issue", {"issues": issues})

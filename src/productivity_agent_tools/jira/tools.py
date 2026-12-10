@@ -9,6 +9,7 @@ from productivity_agent_tools.jira.client import (
     JiraClient,
     normalize_duration,
     normalize_issue_key,
+    normalize_issue_keys,
     normalize_project_key,
 )
 from productivity_agent_tools.jira.models import (
@@ -19,6 +20,8 @@ from productivity_agent_tools.jira.models import (
     Preset,
     SearchResult,
     ServerStatus,
+    SprintList,
+    SprintMoveResult,
     Transition,
     WorklogList,
     WriteResult,
@@ -71,6 +74,7 @@ def register_jira_tools(
         repeats: Guard against identical repeated writes; a default one is made when None.
     """
     guard = repeats if repeats is not None else RepeatGuard[WriteResult]()
+    sprint_guard = RepeatGuard[SprintMoveResult]()
 
     @server.tool(annotations=_READ)
     @_anticipated
@@ -552,3 +556,93 @@ def register_jira_tools(
             ("link_issues", first, " ".join(relation.split()).casefold(), second, comment or ""),
             send,
         )
+
+    @server.tool(annotations=_READ)
+    @_anticipated
+    async def jira_list_sprints(
+        project: str | None = None,
+        board: str | None = None,
+        state: str = "active,future",
+        max_results: int = 50,
+    ) -> SprintList:
+        """List the sprints of a project's scrum boards, or of one board.
+
+        Give the project key to see the sprints of every scrum board in it, or
+        a board's name or id for one board. Each sprint shows its id, state,
+        dates, goal and board. Use this before jira_move_to_sprint when the
+        user's sprint name is unclear.
+
+        Args:
+            project: Project key, such as ABC.
+            board: A scrum board's name or id, when the project has several.
+            state: active, future, closed, a comma-separated mix such as
+                active,future (the default), or all.
+            max_results: Most sprints to return (at most 100); the oldest closed
+                ones are left out first.
+        """
+        return await jira.list_sprints(project, board, state, max_results)
+
+    @server.tool(annotations=_IDEMPOTENT_WRITE)
+    @_anticipated
+    async def jira_move_to_sprint(
+        keys: list[str], sprint: str, project: str | None = None, board: str | None = None
+    ) -> SprintMoveResult:
+        """Put issues in an active or future sprint. Visible to the whole team.
+
+        Jira takes each issue out of the open sprint it was in. A closed sprint
+        is never used. A sprint name is looked for among the open sprints of
+        the project's scrum boards (or of one board); a name that matches
+        several sprints, or none, is refused with the sprints listed: ask the
+        user which one, then pass its id. To take issues out of their sprint,
+        use jira_move_to_backlog.
+
+        The sprint is looked up even in dry-run mode, where nothing is sent and
+        the result shows the request that would have been made. An identical
+        move within 30 seconds is not sent again.
+
+        Args:
+            keys: Issue keys, such as ["ABC-1", "ABC-2"]; 50 at most.
+            sprint: The sprint's name, such as "Sprint 12", or its id from jira_list_sprints.
+            project: Project key whose scrum boards hold the sprint; needed with a
+                name unless board is given.
+            board: The scrum board's name or id, when the project has several.
+        """
+        issue_keys = normalize_issue_keys(keys)
+        chosen = await jira.find_sprint(sprint, project, board)
+
+        async def send() -> SprintMoveResult:
+            outcome = await jira.move_to_sprint(issue_keys, chosen)
+            done = f"Moved {', '.join(issue_keys)} to sprint '{chosen.name}' ({chosen.state})."
+            return SprintMoveResult.model_validate(
+                {
+                    **report("move_to_sprint", "Jira", outcome, done),
+                    "issue_keys": issue_keys,
+                    "sprint": chosen.name,
+                    "sprint_id": chosen.id,
+                }
+            )
+
+        return await _once(sprint_guard, ("move_to_sprint", tuple(issue_keys), chosen.id), send)
+
+    @server.tool(annotations=_IDEMPOTENT_WRITE)
+    @_anticipated
+    async def jira_move_to_backlog(keys: list[str]) -> SprintMoveResult:
+        """Take issues out of their active or future sprint, back to the backlog.
+
+        Visible to the whole team. Issues in no open sprint stay where they are.
+        In dry-run mode nothing is sent and the result shows the request that
+        would have been made. An identical move within 30 seconds is not sent again.
+
+        Args:
+            keys: Issue keys, such as ["ABC-1", "ABC-2"]; 50 at most.
+        """
+        issue_keys = normalize_issue_keys(keys)
+
+        async def send() -> SprintMoveResult:
+            outcome = await jira.move_to_backlog(issue_keys)
+            done = f"Moved {', '.join(issue_keys)} to the backlog."
+            return SprintMoveResult.model_validate(
+                {**report("move_to_backlog", "Jira", outcome, done), "issue_keys": issue_keys}
+            )
+
+        return await _once(sprint_guard, ("move_to_backlog", tuple(issue_keys)), send)

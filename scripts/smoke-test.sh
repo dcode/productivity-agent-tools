@@ -259,7 +259,12 @@ if offers jira_status; then
   check "jira edit fields" "$JIRA_ISSUE" -- jira_get_edit_fields "key=$JIRA_ISSUE"
   check "jira create fields" "$JIRA_ISSUE" -- jira_get_create_fields "project=${JIRA_ISSUE%%-*}"
   check "jira link types" -- jira_list_link_types
+  # A project without a scrum board has no sprints, so this is observed, not checked.
+  observe "jira sprints" "$JIRA_ISSUE" -- \
+    jira_list_sprints "project=${JIRA_ISSUE%%-*}" max_results=5
   # Write tools, forced into dry-run: they show the request and send nothing.
+  check "jira move to backlog (dry run)" "$JIRA_ISSUE" -- \
+    jira_move_to_backlog "keys=[\"$JIRA_ISSUE\"]" --dry-run
   check "jira comment (dry run)" "$JIRA_ISSUE" -- \
     jira_add_comment "key=$JIRA_ISSUE" "body=smoke test, not sent" --dry-run
   check "jira log work (dry run)" "$JIRA_ISSUE" -- \
