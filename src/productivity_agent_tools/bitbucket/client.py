@@ -29,6 +29,7 @@ from productivity_agent_tools.bitbucket.models import (
     DefaultProject,
     Deployment,
     DeploymentEnvironment,
+    FileContent,
     IssueCommit,
     LinkedIssue,
     MergeStatus,
@@ -93,6 +94,9 @@ _ISSUE_KEY = re.compile(r"^[A-Z][A-Z0-9_]*-[1-9][0-9]*$")
 _TASK_KEY = re.compile(r"^(?P<project>[^/#\s]+)/(?P<repository>[^/#\s]+)#(?P<id>[1-9][0-9]*)$")
 """A pull request's key in the vault: ``PROJECT/repository#42``."""
 _REVIEWED: frozenset[str] = frozenset({"APPROVED", "NEEDS_WORK"})
+_BRANCH_ISSUE = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9_]*-[1-9][0-9]*)(?![0-9])")
+MAX_FILE_LINES: int = 1000
+DEFAULT_FILE_LINES: int = 200
 # A deployment's lastUpdated is documented with a seconds-sized example, unlike
 # every other Bitbucket timestamp; values below this are read as seconds.
 _SECONDS_CUTOFF: int = 100_000_000_000
@@ -1785,6 +1789,251 @@ class BitbucketClient:
         """
         at = quote(f"refs/heads/{branch}", safe="")
         return f"{self.base_url}/projects/{project}/repos/{repository}/browse?at={at}"
+
+    @staticmethod
+    def branch_issue(branch: str) -> str | None:
+        """Find the Jira issue key a branch is named after, if any.
+
+        Args:
+            branch: Branch name, such as ``feature/ABC-123-retry``.
+
+        Returns:
+            The key, such as ``ABC-123``, or None.
+        """
+        found = _BRANCH_ISSUE.search(branch)
+        return found.group(1) if found else None
+
+    @staticmethod
+    def branch_title(branch: str) -> str:
+        """Make a readable title from a branch name, for when no summary is known.
+
+        Args:
+            branch: Branch name, such as ``feature/ABC-123-retry-failed-uploads``.
+
+        Returns:
+            Such as ``ABC-123 retry failed uploads``.
+        """
+        last = branch.removeprefix("refs/heads/").rsplit("/", 1)[-1]
+        issue = BitbucketClient.branch_issue(last)
+        rest = last.removeprefix(issue).strip("-_") if issue and last.startswith(issue) else last
+        words = re.sub(r"[-_]+", " ", rest).strip()
+        if issue and last.startswith(issue):
+            return f"{issue} {words}".strip()
+        return words[:1].upper() + words[1:] if words else last
+
+    async def _branch_ref(self, slug: str, key: str, branch: str, role: str) -> str:
+        """Check a branch exists and give its full ref.
+
+        Args:
+            slug: Repository slug.
+            key: Project key.
+            branch: Branch name, with or without ``refs/heads/``.
+            role: "source" or "target", for the message.
+
+        Returns:
+            The full ref, ``refs/heads/...``.
+
+        Raises:
+            AgentToolsError: If the name is invalid or no such branch exists.
+        """
+        name = check_ref_name(branch.strip().removeprefix("refs/heads/"))
+        if not await self.branch_exists(slug, name, key):
+            push = " Push it first." if role == "source" else ""
+            raise AgentToolsError(f"{key}/{slug} has no branch named {name} (the {role}).{push}")
+        return f"refs/heads/{name}"
+
+    async def _default_reviewers(
+        self, key: str, slug: str, source: str, target: str
+    ) -> tuple[list[tuple[str, str | None]], str | None]:
+        """Ask the default-reviewers plugin who must review a pull request from source to target.
+
+        Args:
+            key: Project key.
+            slug: Repository slug.
+            source: Source ref.
+            target: Target ref.
+
+        Returns:
+            Their user names with their slugs, and a note if they could not be read.
+        """
+        try:
+            repo = as_object(
+                await self._core.get(f"{self._api}/projects/{key}/repos/{slug}"), "repository"
+            )
+            repo_id = number(repo, "id")
+            found = await self._core.get(
+                f"{self._settings.path}/rest/default-reviewers/latest/projects/{key}/repos/"
+                f"{slug}/reviewers",
+                params={
+                    "sourceRepoId": repo_id or 0,
+                    "targetRepoId": repo_id or 0,
+                    "sourceRefId": source,
+                    "targetRefId": target,
+                },
+            )
+        except NotFoundError, ApiError:
+            return [], "The repository's default reviewers could not be read, so none were added."
+        users = found if isinstance(found, list) else []
+        named = [
+            (name, text(user, "slug"))
+            for user in users
+            if (name := text(user, "name") or text(user, "slug")) is not None
+        ]
+        return named, None
+
+    async def create_pull_request(
+        self,
+        repository: str,
+        source_branch: str,
+        title: str,
+        *,
+        project: str | None = None,
+        target_branch: str | None = None,
+        description: str | None = None,
+        reviewers: Sequence[str] = (),
+        default_reviewers: bool = True,
+        draft: bool = False,
+    ) -> tuple[str, list[str], str | None, WriteOutcome]:
+        """Open a pull request in one repository (blocked when dry-run is on).
+
+        Both branches are checked first, in dry-run too. Without a target, a
+        hotfix branch (by the branching model's prefix) goes to the model's
+        production branch and any other to its development branch, else the
+        repository's default branch. Bitbucket adds no default reviewers to a
+        pull request made through the API, so they are looked up and added,
+        leaving out the user, who cannot review their own pull request.
+
+        Args:
+            repository: Repository slug.
+            source_branch: Branch with the changes.
+            title: The pull request's title.
+            project: Project key, or None for the default project.
+            target_branch: Branch to merge into, or None to choose as above.
+            description: Description in Markdown.
+            reviewers: User names to ask, besides the default reviewers.
+            default_reviewers: Add the repository's default reviewers.
+            draft: Open it as a draft (Bitbucket 8.18 and later).
+
+        Returns:
+            The target branch's name, the reviewers asked, a note, and the outcome.
+
+        Raises:
+            AgentToolsError: If a branch is missing, both are the same, or a request fails.
+        """
+        key, slug = self._repo(project, repository)
+        if not title.strip():
+            raise AgentToolsError("The pull request needs a title.")
+        source = await self._branch_ref(slug, key, source_branch, "source")
+        notes: list[str] = []
+        if target_branch and target_branch.strip():
+            target = await self._branch_ref(slug, key, target_branch, "target")
+        else:
+            prefixes, development, production = await self.branch_model(slug, key)
+            hotfix = prefixes.get("hotfix")
+            name = source.removeprefix("refs/heads/")
+            preferred = production if hotfix and name.startswith(hotfix) else development
+            target = preferred or development or await self.default_branch(slug, key)
+            notes.append(f"Target chosen from the repository's branches: {target}.")
+        if target == source:
+            raise AgentToolsError("The source and target branch are the same branch.")
+        wanted: list[tuple[str, str | None]] = []
+        if default_reviewers:
+            found, note = await self._default_reviewers(key, slug, source, target)
+            wanted.extend(found)
+            if note:
+                notes.append(note)
+        wanted.extend((name.strip(), None) for name in reviewers if name.strip())
+        me = (await self.user_slug(required=False) or "").casefold()
+        asked = list(
+            dict.fromkeys(
+                name
+                for name, user_slug in wanted
+                if not me or me not in (name.casefold(), (user_slug or "").casefold())
+            )
+        )
+        location: dict[str, JsonValue] = {"slug": slug, "project": {"key": key}}
+        payload: dict[str, JsonValue] = {
+            "title": title.strip(),
+            "fromRef": {"id": source, "repository": dict(location)},
+            "toRef": {"id": target, "repository": dict(location)},
+            "reviewers": [{"user": {"name": name}} for name in asked],
+        }
+        if description is not None and description.strip():
+            payload["description"] = description.strip()
+        if draft:
+            payload["draft"] = True
+        outcome = await self._core.write(
+            "POST", f"{self._api}/projects/{key}/repos/{slug}/pull-requests", payload
+        )
+        note = " ".join(notes) or None
+        return target.removeprefix("refs/heads/"), asked, note, outcome
+
+    async def get_file(
+        self,
+        repository: str,
+        path: str,
+        project: str | None = None,
+        at: str | None = None,
+        start_line: int = 1,
+        max_lines: int = DEFAULT_FILE_LINES,
+    ) -> FileContent:
+        """Read lines of a file at a branch, tag or commit, numbered.
+
+        Args:
+            repository: Repository slug.
+            path: Path of the file from the repository's root.
+            project: Project key, or None for the default project.
+            at: Branch, tag or commit; None for the default branch.
+            start_line: First line to return, counted from 1.
+            max_lines: How many lines, limited to 1,000.
+
+        Returns:
+            The lines, each as its number, a tab and its text.
+
+        Raises:
+            AgentToolsError: If the path is a folder or not text, or the request fails.
+        """
+        key, slug = self._repo(project, repository)
+        wanted = path.strip().strip("/")
+        if not wanted:
+            raise AgentToolsError("The file path must not be empty.")
+        if start_line < 1:
+            raise AgentToolsError(f"{start_line} is not a valid line number.")
+        limit = max(1, min(max_lines, MAX_FILE_LINES))
+        params: dict[str, str | int] = {"start": start_line - 1, "limit": limit}
+        revision = at.strip() if at is not None and at.strip() else None
+        if revision is not None:
+            params["at"] = revision
+        try:
+            body = as_object(
+                await self._core.get(
+                    f"{self._api}/projects/{key}/repos/{slug}/browse/{quote(wanted)}", params
+                ),
+                "file",
+            )
+        except NotFoundError as exc:
+            where = f" at {revision}" if revision else ""
+            raise AgentToolsError(f"{key}/{slug} has no file {wanted}{where}.") from exc
+        if "children" in body:
+            names = [
+                text(item, "path", "toString") or ""
+                for item in objects(value(body, "children", "values"))
+            ]
+            listed = ", ".join(n for n in names[:50] if n) or "nothing"
+            raise AgentToolsError(f"{wanted} is a folder. It holds: {listed}.")
+        if "lines" not in body:
+            raise AgentToolsError(f"{wanted} is not a text file, so it has no lines to show.")
+        lines = [text(item, "text") or "" for item in objects(body.get("lines"))]
+        first = (number(body, "start") or 0) + 1
+        numbered = "\n".join(f"{first + offset}\t{line}" for offset, line in enumerate(lines))
+        return FileContent(
+            path=wanted,
+            at=revision,
+            first_line=first,
+            last_line=first + len(lines) - 1 if lines else 0,
+            more_available=body.get("isLastPage") is False,
+            content=numbered,
+        )
 
     async def _changed_file(self, base: str, path: str) -> ChangedFile:
         """Find one of the files a pull request changes, by its new or old path.

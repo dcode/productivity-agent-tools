@@ -386,6 +386,39 @@ class FakeBitbucket:
             404, json={"errors": [{"message": "No report"}]}
         )
         self.insights: bool = True
+        self.default_reviewers: httpx.Response = httpx.Response(
+            200,
+            json=[
+                {"name": "rlee", "slug": "rlee"},
+                {"name": "pat.example@corp", "slug": "pat.example_corp"},
+                {"displayName": "No name"},
+            ],
+        )
+        self.files: dict[str, httpx.Response] = {
+            "roles/web/main.yml": httpx.Response(
+                200,
+                json={
+                    "lines": [{"text": "- name: web"}, {"text": "  hosts: all"}, {}],
+                    "start": 9,
+                    "size": 3,
+                    "isLastPage": False,
+                },
+            ),
+            "roles": httpx.Response(
+                200,
+                json={
+                    "children": {
+                        "values": [
+                            {"path": {"toString": "web"}},
+                            {"path": {"toString": "db"}},
+                            {"path": {}},
+                        ]
+                    }
+                },
+            ),
+            "logo.png": httpx.Response(200, json={"binary": True}),
+            "empty.txt": httpx.Response(200, json={"lines": [], "start": 0, "isLastPage": True}),
+        }
         self.file_diffs: dict[str, httpx.Response] = {
             "src/upload.py": httpx.Response(200, json=FILE_DIFF)
         }
@@ -433,7 +466,17 @@ class FakeBitbucket:
             found = [{"displayId": b} for b in self.branches if wanted in b]
             return httpx.Response(200, json={"values": found, "isLastPage": True})
         if path == f"{API}/projects/OPS/repos/uploader/pull-requests":
+            if request.method == "POST":
+                return httpx.Response(201, json={"id": 43, **json.loads(request.content)})
             return httpx.Response(200, json={"values": [PULL], "isLastPage": True})
+        if path == f"{API}/projects/OPS/repos/uploader":
+            return httpx.Response(200, json={"id": 7, "slug": "uploader"})
+        if path == "/bitbucket/rest/default-reviewers/latest/projects/OPS/repos/uploader/reviewers":
+            return self.default_reviewers
+        if path.startswith(f"{API}/projects/OPS/repos/uploader/browse/"):
+            missing = httpx.Response(404, json={"errors": [{"message": "No such path"}]})
+            wanted = path.removeprefix(f"{API}/projects/OPS/repos/uploader/browse/")
+            return self.files.get(wanted, missing)
         base = f"{API}/projects/OPS/repos/uploader/pull-requests/42"
         if path == base:
             return httpx.Response(200, json=self.pull)
@@ -698,10 +741,12 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
     assert sorted(tools) == [
         "bitbucket_add_pull_request_comment",
         "bitbucket_create_branch",
+        "bitbucket_create_pull_request",
         "bitbucket_delete_pull_request_comment",
         "bitbucket_discard_review",
         "bitbucket_get_commit_builds",
         "bitbucket_get_deployment",
+        "bitbucket_get_file",
         "bitbucket_get_pending_review",
         "bitbucket_get_pull_request",
         "bitbucket_get_pull_request_activity",
@@ -733,6 +778,7 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
     assert not_read_only == [
         "bitbucket_add_pull_request_comment",
         "bitbucket_create_branch",
+        "bitbucket_create_pull_request",
         "bitbucket_delete_pull_request_comment",
         "bitbucket_discard_review",
         "bitbucket_report_build",
@@ -2422,3 +2468,223 @@ async def test_code_insights_without_annotations_or_verdict_and_in_dry_run(
     assert blocked["message"].endswith(
         "The report with this key would be deleted first, and 1 annotation added after it."
     )
+
+
+async def test_pull_requests_go_to_the_models_branch_with_default_reviewers(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.branches += ["develop", "feat/ABC-1-retry", "hotfix/dns"]
+    client = _live(make_api)
+    target, asked, note, outcome = await client.create_pull_request(
+        "uploader",
+        "refs/heads/feat/ABC-1-retry",
+        " ABC-1 Retry ",
+        project="OPS",
+        description=" Adds **retries**. ",
+        reviewers=["sam", "rlee", " ", "pat.example_corp"],
+        draft=True,
+    )
+    assert (target, asked) == ("develop", ["rlee", "sam"])
+    assert note == "Target chosen from the repository's branches: refs/heads/develop."
+    (request,) = _writes(bitbucket)
+    assert request.url.path == f"{API}/projects/OPS/repos/uploader/pull-requests"
+    repo = {"slug": "uploader", "project": {"key": "OPS"}}
+    assert json.loads(request.content) == {
+        "title": "ABC-1 Retry",
+        "fromRef": {"id": "refs/heads/feat/ABC-1-retry", "repository": repo},
+        "toRef": {"id": "refs/heads/develop", "repository": repo},
+        "reviewers": [{"user": {"name": "rlee"}}, {"user": {"name": "sam"}}],
+        "description": "Adds **retries**.",
+        "draft": True,
+    }
+    lookup = next(r for r in bitbucket.requests if "default-reviewers" in r.url.path)
+    assert dict(lookup.url.params) == {
+        "sourceRepoId": "7",
+        "targetRepoId": "7",
+        "sourceRefId": "refs/heads/feat/ABC-1-retry",
+        "targetRefId": "refs/heads/develop",
+    }
+    assert outcome.sent is True
+
+    hotfix, _, _, _ = await client.create_pull_request(
+        "uploader", "hotfix/dns", "DNS", project="OPS"
+    )
+    assert hotfix == "main"
+
+
+async def test_pull_request_branches_and_reviewers_edge_cases(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.branches += ["topic"]
+    client = _live(make_api, default_project="OPS")
+    with pytest.raises(AgentToolsError, match=r"no branch named gone \(the source\)\. Push it"):
+        await client.create_pull_request("uploader", "gone", "T")
+    with pytest.raises(AgentToolsError, match=r"no branch named nowhere \(the target\)\.$"):
+        await client.create_pull_request("uploader", "topic", "T", target_branch="nowhere")
+    with pytest.raises(AgentToolsError, match="the same branch"):
+        await client.create_pull_request("uploader", "main", "T", target_branch="main")
+    with pytest.raises(AgentToolsError, match="needs a title"):
+        await client.create_pull_request("uploader", "topic", " ")
+
+    bitbucket.default_reviewers = httpx.Response(404, json={"errors": [{"message": "none"}]})
+    bitbucket.branch_model = httpx.Response(404, json={"errors": [{"message": "No model"}]})
+    target, asked, note, _ = await client.create_pull_request("uploader", "topic", "T")
+    assert (target, asked) == ("main", [])
+    assert note is not None and "default reviewers could not be read" in note
+
+    bitbucket.default_reviewers = httpx.Response(200, json={"not": "a list"})
+    _, asked, note, _ = await client.create_pull_request(
+        "uploader", "topic", "T", target_branch="main", reviewers=["x"]
+    )
+    assert (asked, note) == (["x"], None)
+    lookups = len([r for r in bitbucket.requests if "default-reviewers" in r.url.path])
+    _, asked, _, _ = await client.create_pull_request(
+        "uploader", "topic", "T", target_branch="main", default_reviewers=False
+    )
+    assert asked == []
+    assert len([r for r in bitbucket.requests if "default-reviewers" in r.url.path]) == lookups
+
+
+@pytest.mark.parametrize(
+    ("branch", "title"),
+    [
+        ("feature/ABC-123-retry-failed-uploads", "ABC-123 retry failed uploads"),
+        ("refs/heads/fix_the_dns", "Fix the dns"),
+        ("bugfix/ABC-5", "ABC-5"),
+        ("x/---", "---"),
+        ("topic-for-OPS-7", "Topic for OPS 7"),
+    ],
+)
+def test_branch_titles(branch: str, title: str) -> None:
+    assert BitbucketClient.branch_title(branch) == title
+
+
+def test_branch_issue_keys() -> None:
+    assert BitbucketClient.branch_issue("feature/ABC-12-x") == "ABC-12"
+    assert BitbucketClient.branch_issue("feature/abc-12-x") is None
+    assert BitbucketClient.branch_issue("v1-2") is None
+
+
+async def test_create_pull_request_tool_titles_it_after_the_jira_issue(
+    fake: FakeJira,
+    bitbucket: FakeBitbucket,
+    make_core: Callable[..., AtlassianClient],
+    make_api: Callable[..., AtlassianClient],
+) -> None:
+    bitbucket.branches += ["develop", "feat/ABC-1-retry", "topic"]
+    settings = _settings(default_project="OPS")
+    both = {"jira": Connected(make_core()), "bitbucket": Connected(make_api())}
+    dry = build_server(settings, both)
+    ask = {"repository": "uploader", "source_branch": "feat/ABC-1-retry"}
+    planned = _structured(await dry.call_tool("bitbucket_create_pull_request", ask))
+    assert planned["title"] == "ABC-1 Fix the thing"
+    assert (planned["sent"], planned["pull_request_id"], planned["url"]) == (False, None, None)
+    assert (planned["target_branch"], planned["reviewers"]) == ("develop", ["rlee"])
+
+    fake.overrides["/jira/rest/api/2/search"] = httpx.Response(200, json={"total": 0, "issues": []})
+    unknown = _structured(await dry.call_tool("bitbucket_create_pull_request", ask))
+    assert unknown["title"] == "ABC-1 retry"
+    fake.overrides["/jira/rest/api/2/search"] = httpx.Response(500, json={})
+    failed = _structured(await dry.call_tool("bitbucket_create_pull_request", ask))
+    assert failed["title"] == "ABC-1 retry"
+    assert "Jira did not give the issue's summary" in failed["note"]
+
+    plain = _structured(
+        await dry.call_tool(
+            "bitbucket_create_pull_request", {"repository": "uploader", "source_branch": "topic"}
+        )
+    )
+    assert plain["title"] == "Topic"
+    assert _writes(bitbucket) == []
+
+
+async def test_create_pull_request_tool_opens_it_once(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.branches += ["develop", "topic"]
+    bitbucket.default_reviewers = httpx.Response(200, json=[])
+    live = build_server(
+        _settings(default_project="OPS"), {"bitbucket": Connected(make_api(dry_run=False))}
+    )
+    ask = {
+        "repository": "uploader",
+        "source_branch": "topic",
+        "target_branch": "main",
+        "title": " Tidy up ",
+        "draft": True,
+    }
+    made = _structured(await live.call_tool("bitbucket_create_pull_request", ask))
+    assert made["message"] == (
+        'Opened draft pull request 43 in OPS/uploader: "Tidy up", topic into main, no reviewers.'
+    )
+    assert made["url"].endswith("/pull-requests/43/overview")
+    assert made["note"] is None
+    ask2 = {**ask, "draft": False, "reviewers": ["sam"]}
+    second = _structured(await live.call_tool("bitbucket_create_pull_request", ask2))
+    assert second["message"].endswith("topic into main, reviewers: sam.")
+    again = _structured(await live.call_tool("bitbucket_create_pull_request", ask2))
+    assert again["repeat_suppressed"] is True
+    assert len(_writes(bitbucket)) == 2
+
+
+async def test_files_come_back_numbered_from_where_they_start(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    server = build_server(_settings(default_project="OPS"), {"bitbucket": Connected(make_api())})
+    read = _structured(
+        await server.call_tool(
+            "bitbucket_get_file",
+            {
+                "repository": "uploader",
+                "path": "/roles/web/main.yml",
+                "at": f" {FULL} ",
+                "start_line": 10,
+                "max_lines": 5000,
+            },
+        )
+    )
+    assert read == {
+        "path": "roles/web/main.yml",
+        "at": FULL,
+        "first_line": 10,
+        "last_line": 12,
+        "more_available": True,
+        "content": "10\t- name: web\n11\t  hosts: all\n12\t",
+    }
+    request = bitbucket.requests[-1]
+    assert dict(request.url.params) == {"start": "9", "limit": "1000", "at": FULL}
+
+    client = _live(make_api, default_project="OPS")
+    empty = await client.get_file("uploader", "empty.txt", at=" ")
+    assert (empty.first_line, empty.last_line, empty.content, empty.at) == (1, 0, "", None)
+    assert "at" not in bitbucket.requests[-1].url.params
+
+
+@pytest.mark.parametrize(
+    ("path", "arguments", "message"),
+    [
+        ("roles", {}, r"roles is a folder\. It holds: web, db\."),
+        ("logo.png", {}, "not a text file"),
+        ("nope.yml", {"at": "main"}, r"OPS/uploader has no file nope\.yml at main\."),
+        ("nope.yml", {}, r"has no file nope\.yml\.$"),
+        (" / ", {}, "must not be empty"),
+        ("a.yml", {"start_line": 0}, "0 is not a valid line number"),
+    ],
+)
+async def test_file_reads_that_cannot_be_done_are_explained(
+    bitbucket: FakeBitbucket,
+    make_api: Callable[..., AtlassianClient],
+    path: str,
+    arguments: dict[str, Any],
+    message: str,
+) -> None:
+    with pytest.raises(AgentToolsError, match=message):
+        await _live(make_api, default_project="OPS").get_file("uploader", path, **arguments)
+
+
+async def test_a_folder_with_nothing_readable_says_so(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.files["roles"] = httpx.Response(200, json={"children": {}})
+    with pytest.raises(AgentToolsError, match="It holds: nothing"):
+        await _live(make_api, default_project="OPS").get_file("uploader", "roles")

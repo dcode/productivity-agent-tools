@@ -534,3 +534,30 @@ class InsightsWriteResult(WriteReport):
     annotations_left_out: int = Field(
         default=0, description="Annotations over Bitbucket's cap of 1,000, least severe first."
     )
+
+
+class PullRequestCreateResult(WriteReport):
+    """Outcome of opening a pull request."""
+
+    project: str = Field(description="Project key of the repository.")
+    repository: str = Field(description="Repository slug.")
+    pull_request_id: int | None = Field(
+        default=None, description="Number of the new pull request, once it exists."
+    )
+    title: str = Field(description="The pull request's title.")
+    source_branch: str = Field(description="Branch whose changes are proposed.")
+    target_branch: str = Field(description="Branch they would be merged into.")
+    reviewers: list[str] = Field(description="Reviewers asked, by user name.")
+    note: str | None = Field(default=None, description="Anything assumed or left out.")
+    url: str | None = Field(default=None, description="Browser URL of the pull request.")
+
+
+class FileContent(BaseModel):
+    """Lines of a file at a branch or commit, numbered as the file numbers them."""
+
+    path: str = Field(description="Path of the file.")
+    at: str | None = Field(default=None, description="Branch, tag or commit read; none: default.")
+    first_line: int = Field(description="Number of the first line returned.")
+    last_line: int = Field(description="Number of the last line returned (0 if none).")
+    more_available: bool = Field(description="True if the file goes on past the last line.")
+    content: str = Field(description="The lines, each as its number, a tab and its text.")

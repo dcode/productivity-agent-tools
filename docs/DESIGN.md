@@ -601,6 +601,19 @@ keeps writes behind a dry-run switch that is on by default.
   and the result says how many. All values are checked against the spec's limits in
   `bitbucket/reports.py` before anything is sent. Both tools stay on with `ci = false`,
   which only hides the build reads; both work from `call --no-dry-run` for a script.
+- `bitbucket_create_pull_request` (2026-12-10, not yet seen live) posts `fromRef`/`toRef`
+  (`id` and repository) to `.../pull-requests`, same repository only. Bitbucket adds
+  default reviewers only in its own dialog, so the tool reads the repository's id and
+  asks `rest/default-reviewers/latest/.../reviewers` (with source and target repo and
+  ref ids); if that plugin does not answer, it says so and adds none. The user is left
+  out by name or slug, as Bitbucket refuses the author as a reviewer. The target follows
+  the branching model as `bitbucket_create_branch`'s start point does; the title comes
+  from an `IssueTracker` peer for the issue key in the branch name, else from the
+  branch's words. `draft` is sent only when true (Bitbucket 8.18+).
+- `bitbucket_get_file` reads `.../browse/{path}?at=&start=&limit=` (zero-based `start`)
+  and returns `number<TAB>text` lines, as `cat -n` shows them, so an agent has the line
+  numbers an inline comment needs. A folder answers with `children`, listed in the error;
+  a binary file answers without `lines`.
 - Changing a comment (`PUT .../comments/{id}`) and deleting one
   (`DELETE .../comments/{id}?version=`) both need the comment's current `version`, so the
   tool reads it first, in dry run too. `resolved` maps to `state` (`RESOLVED`/`OPEN`) for

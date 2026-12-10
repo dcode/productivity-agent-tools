@@ -47,6 +47,8 @@ writes, and store it with `set-token bitbucket`.
 | `bitbucket_get_commit_builds` | read | CI build results for any commit, with totals and test counts |
 | `bitbucket_list_required_builds` | read | Builds that must pass before a repository's pull requests can merge |
 | `bitbucket_get_deployment` | read | One deployment's state, by key, environment and run number |
+| `bitbucket_get_file` | read | Lines of a file, numbered, at any branch, tag or commit |
+| `bitbucket_create_pull_request` | write | Open a pull request from a pushed branch, titled after its Jira issue, with the default reviewers |
 | `bitbucket_create_branch` | write | Create a feature, bugfix, hotfix, release or custom branch, named after a Jira issue |
 | `bitbucket_add_pull_request_comment` | write | Comment on a pull request, a changed file or one line of its diff, reply to a comment, or add a task (Markdown) |
 | `bitbucket_update_pull_request_comment` | write | Edit a comment's text, turn it into a task or back, or resolve or reopen it |
@@ -95,6 +97,14 @@ to submit and Bitbucket refuses the review if commits were pushed since.
 Editing, resolving and deleting a comment read it first for its version, which
 Bitbucket requires. Resolving a task marks it done; resolving a plain comment
 resolves its thread. Bitbucket refuses to delete a comment that has replies.
+
+`bitbucket_create_pull_request` follows the branching model the way
+`bitbucket_create_branch` does: without a target, a hotfix branch goes to the
+production branch and anything else to the development branch (else the
+default branch). Bitbucket does not add a repository's default reviewers to a
+pull request opened through its API, so the tool looks them up and adds them,
+leaving you out. Without a title, a branch named after a Jira issue gives
+"ABC-123 Summary".
 
 A review is recorded as the token's owner, so the server needs your Bitbucket
 user slug. It asks Bitbucket once per run (`bitbucket_status` shows the answer).

@@ -11,6 +11,7 @@ from productivity_agent_tools.bitbucket import reports
 from productivity_agent_tools.bitbucket.branches import BranchType, issue_key_of
 from productivity_agent_tools.bitbucket.client import (
     DEFAULT_DIFF_CHARS,
+    DEFAULT_FILE_LINES,
     BitbucketClient,
     normalize_review,
 )
@@ -22,6 +23,7 @@ from productivity_agent_tools.bitbucket.models import (
     CommitBuilds,
     DefaultProject,
     Deployment,
+    FileContent,
     InsightAnnotation,
     InsightData,
     InsightsWriteResult,
@@ -31,6 +33,7 @@ from productivity_agent_tools.bitbucket.models import (
     PullRequestActivity,
     PullRequestChanges,
     PullRequestCommits,
+    PullRequestCreateResult,
     PullRequestDetail,
     PullRequestDiff,
     PullRequestIssues,
@@ -80,6 +83,7 @@ def register_bitbucket_tools(
     guard = repeats if repeats is not None else RepeatGuard[PullRequestWriteResult]()
     branch_guard = RepeatGuard[BranchWriteResult]()
     build_guard = RepeatGuard[BuildWriteResult]()
+    create_guard = RepeatGuard[PullRequestCreateResult]()
     insights_guard = RepeatGuard[InsightsWriteResult]()
 
     async def commit_target(
@@ -1171,3 +1175,135 @@ def register_bitbucket_tools(
             repr(notes),
         )
         return await once(insights_guard, signature, send)
+
+    @server.tool(annotations=READ)
+    @anticipated
+    async def bitbucket_get_file(
+        repository: str,
+        path: str,
+        at: str | None = None,
+        start_line: int = 1,
+        max_lines: int = DEFAULT_FILE_LINES,
+        project: str | None = None,
+    ) -> FileContent:
+        """Read lines of a file in a repository, numbered, at a branch, tag or commit.
+
+        Use it to see more of a file than a diff shows, for example while
+        reviewing a pull request (pass at= its latest_commit) or to find the
+        line number for an inline comment. Long files come in parts: read on
+        from last_line + 1 while more_available is true.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            path: File path from the repository's root, such as roles/web/tasks/main.yml.
+            at: Branch, tag or commit hash; leave out for the default branch.
+            start_line: First line to return (default 1).
+            max_lines: How many lines (default 200, at most 1000).
+            project: Project key; leave out to use the default project.
+        """
+        return await bitbucket.get_file(repository, path, project, at, start_line, max_lines)
+
+    @server.tool(annotations=WRITE)
+    @anticipated
+    async def bitbucket_create_pull_request(
+        repository: str,
+        source_branch: str,
+        target_branch: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+        reviewers: list[str] | None = None,
+        add_default_reviewers: bool = True,
+        draft: bool = False,
+        project: str | None = None,
+    ) -> PullRequestCreateResult:
+        """Open a pull request from a pushed branch. Visible to the team; reviewers are notified.
+
+        Confirm the branches and title with the user first. The source branch
+        must already be pushed. Leave out target_branch to use the
+        repository's development branch (its production branch for a hotfix
+        branch), else its default branch. Leave out title to name it after
+        the Jira issue in the branch name ("ABC-123 Summary", the summary from
+        Jira when it is configured) or else after the branch. The repository's
+        default reviewers are added unless add_default_reviewers is false;
+        reviewers adds more, by user name. draft=true opens a draft (Bitbucket
+        8.18 and later).
+
+        In dry-run mode nothing is created and the result shows the request
+        that would have been made; the branches and reviewers are still looked up.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            source_branch: Branch with the changes, such as feature/ABC-123-retry.
+            target_branch: Branch to merge into; leave out to choose as above.
+            title: Title; leave out to derive it from the branch.
+            description: Description in Markdown.
+            reviewers: More reviewers, by Bitbucket user name.
+            add_default_reviewers: Add the repository's default reviewers (default true).
+            draft: Open as a draft.
+            project: Project key; leave out to use the default project.
+        """
+        key, slug = bitbucket.repository_ref(project, repository)
+        chosen = title.strip() if title is not None and title.strip() else None
+        lookup_note: str | None = None
+        if chosen is None:
+            issue = bitbucket.branch_issue(source_branch)
+            if issue and tracker is not None:
+                try:
+                    found = await tracker.describe_issues([issue])
+                except AgentToolsError as exc:
+                    lookup_note = f"Jira did not give the issue's summary: {exc}"
+                else:
+                    if issue in found:
+                        chosen = f"{issue} {found[issue].summary}"
+            chosen = chosen or bitbucket.branch_title(source_branch)
+        names = tuple(reviewers or ())
+
+        async def send() -> PullRequestCreateResult:
+            target, asked, note, outcome = await bitbucket.create_pull_request(
+                slug,
+                source_branch,
+                chosen,
+                project=key,
+                target_branch=target_branch,
+                description=description,
+                reviewers=names,
+                default_reviewers=add_default_reviewers,
+                draft=draft,
+            )
+            created = outcome.response.get("id") if isinstance(outcome.response, dict) else None
+            number = created if isinstance(created, int) else None
+            source = source_branch.strip().removeprefix("refs/heads/")
+            who = f", reviewers: {', '.join(asked)}" if asked else ", no reviewers"
+            done = (
+                f"Opened {'draft ' if draft else ''}pull request {number} in {key}/{slug}: "
+                f'"{chosen}", {source} into {target}{who}.'
+            )
+            notes = " ".join(n for n in (note, lookup_note) if n)
+            return PullRequestCreateResult.model_validate(
+                {
+                    **report("create_pull_request", "Bitbucket", outcome, done),
+                    "project": key,
+                    "repository": slug,
+                    "pull_request_id": number,
+                    "title": chosen,
+                    "source_branch": source,
+                    "target_branch": target,
+                    "reviewers": asked,
+                    "note": notes or None,
+                    "url": bitbucket.pull_request_url(key, slug, number) if number else None,
+                }
+            )
+
+        signature = (
+            "create_pull_request",
+            key,
+            slug,
+            source_branch,
+            target_branch,
+            chosen,
+            description,
+            names,
+            add_default_reviewers,
+            draft,
+        )
+        return await once(create_guard, signature, send)
