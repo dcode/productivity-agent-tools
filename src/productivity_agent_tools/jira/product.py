@@ -21,7 +21,9 @@ INSTRUCTIONS: str = (
     "do not retry: ask the user to store a new one with "
     "'productivity-agent-tools set-token jira' in a terminal, then continue. "
     "Jira text uses wiki markup, not Markdown. An Epic is created with epic_name; other "
-    "issues join an epic with epic (the epic's key)."
+    "issues join an epic with epic (the epic's key). Custom fields are read with "
+    "jira_get_issue's custom_fields and set with jira_edit_issue's or jira_create_issue's "
+    "custom_fields, by the name Jira shows."
 )
 
 

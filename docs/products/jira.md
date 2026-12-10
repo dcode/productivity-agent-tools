@@ -36,7 +36,7 @@ edit them under `[jira.presets]`.
 | `jira_list_presets` | read | Named JQL queries from your config |
 | `jira_run_preset` | read | Run a preset, return compact rows |
 | `jira_search` | read | Ad-hoc JQL, return compact rows |
-| `jira_get_issue` | read | One issue with description, every standard field, its sprints and newest comments |
+| `jira_get_issue` | read | One issue with description, every standard field, its sprints and newest comments; custom fields by name (`custom_fields`, or `["all"]`) |
 | `jira_list_transitions` | read | Workflow transitions available on an issue |
 | `jira_add_comment` | write | Add a comment (Jira wiki markup) |
 | `jira_transition_issue` | write | Move an issue through a transition, with a resolution if it takes one |
@@ -44,9 +44,9 @@ edit them under `[jira.presets]`.
 | `jira_log_work` | write | Log time (`1h 30m`, `2d`) with an optional comment and start time |
 | `jira_assign_issue` | write | Assign to `me`, `none`, or a person found by name or username |
 | `jira_get_edit_fields` | read | Fields an issue's edit screen allows, with their allowed values |
-| `jira_edit_issue` | write | Summary, description, type, priority, reporter, due date, estimates, epic, epic name, story points; add or remove labels, components, versions |
+| `jira_edit_issue` | write | Summary, description, type, priority, reporter, due date, estimates, epic, epic name, story points, simple custom fields by name; add or remove labels, components, versions |
 | `jira_get_create_fields` | read | Issue types a project offers, and one type's fields |
-| `jira_create_issue` | write | Create an issue, epic, story in an epic, or sub-task, with the standard fields and story points |
+| `jira_create_issue` | write | Create an issue, epic, story in an epic, or sub-task, with the standard fields, story points and simple custom fields |
 | `jira_list_link_types` | read | Kinds of issue links, with both wordings |
 | `jira_link_issues` | write | Link two issues, read as a sentence: "ABC-1 blocks ABC-2" |
 | `jira_list_sprints` | read | Sprints of a project's scrum boards, or of one board (`project`, `board`, `state`, `max_results`) |
@@ -62,6 +62,27 @@ value it does not allow is refused with the choices listed. Creating an issue
 whose screen requires a custom field the tool cannot fill is refused; create it
 in the browser instead. Status and resolution change only through
 `jira_transition_issue`.
+
+Custom fields are named as Jira shows them, such as `Severity`, or by id
+(`customfield_10010`). `jira_get_issue` includes the ones listed in
+`custom_fields`, or every custom field that has a value with `["all"]`, with
+choices shown by name and people by display name. `jira_edit_issue` and
+`jira_create_issue` set them through `custom_fields`, a map from name to value,
+checked against the screen like every other field:
+
+| Field kind | Value |
+|---|---|
+| Text | Text |
+| Number | A number |
+| Single choice (select, radio buttons) | The option's name |
+| Person | `me`, or a username, name or email address |
+| Date | `2026-11-30` |
+| Date and time | ISO 8601, such as `2026-11-30T14:00` (local time unless an offset is given) |
+| Multiple choice, several people, labels | A list, which replaces the field's values; `[]` empties it |
+
+`"none"` clears a single value. Other kinds (cascading selects, versions,
+groups, fields added by apps) are refused with the field's type, and Epic Link,
+Epic Name, Story Points and Sprint point to their own parameter or tool.
 
 Agile issue types work through `jira_create_issue`: an Epic takes `epic_name`,
 any other issue joins an epic with `epic` (the epic's key), a sub-task takes

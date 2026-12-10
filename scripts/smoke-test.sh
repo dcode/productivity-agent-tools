@@ -254,6 +254,8 @@ if offers jira_status; then
   check "jira run preset" -- jira_run_preset name=mine-open max_results=3
   check "jira search" "$JIRA_JQL" -- jira_search "jql=$JIRA_JQL" max_results=3
   check "jira get issue" "$JIRA_ISSUE" -- jira_get_issue "key=$JIRA_ISSUE" max_comments=2
+  check "jira custom fields" "$JIRA_ISSUE" -- \
+    jira_get_issue "key=$JIRA_ISSUE" max_comments=0 'custom_fields=["all"]'
   check "jira transitions" "$JIRA_ISSUE" -- jira_list_transitions "key=$JIRA_ISSUE"
   check "jira worklogs" "$JIRA_ISSUE" -- jira_list_worklogs "key=$JIRA_ISSUE" max_results=3
   check "jira edit fields" "$JIRA_ISSUE" -- jira_get_edit_fields "key=$JIRA_ISSUE"

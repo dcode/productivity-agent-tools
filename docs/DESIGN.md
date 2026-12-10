@@ -552,8 +552,9 @@ keeps writes behind a dry-run switch that is on by default.
   Project, created, updated, `timeoriginalestimate` and `timespent` are read-only here.
 - Creating an issue fills project and issue type itself and leaves reporter to Jira's
   default (the user). A required field without a default that the tool cannot fill, such as
-  a custom field, refuses the create with the field names listed. A sub-task type needs a
-  parent and any other type must not have one.
+  a cascading select, refuses the create with the field names listed; one it can fill is
+  named with the parameter to pass (`custom_fields` for a simple custom field). A sub-task
+  type needs a parent and any other type must not have one.
 - **Jira Software's fields** (Epic Name, Epic Link, Story Points) are custom fields whose
   ids differ on every server. They are recognised by the custom type key in the screen
   metadata (`...:gh-epic-label`, `...:gh-epic-link`); Story Points is a plain number
@@ -584,6 +585,30 @@ keeps writes behind a dry-run switch that is on by default.
   of every active and future sprint. Both take 1 to 50 keys (Jira's limit). Their results
   are `SprintMoveResult` (the keys, sprint name and id) with a repeat guard of their own;
   the sprint is resolved before the guard, so a name and its id count as one change.
+- **Other custom fields (2026-12-10)** go through the same screen metadata as the standard
+  ones (`jira/custom.py`). Writing: `jira_edit_issue` and `jira_create_issue` take
+  `custom_fields`, a map from the field's screen name (any letter case, or its id) to a
+  value (text, a number, or a list of names), and it becomes part of `fields` like every
+  other value. What it may be is decided by the screen's `schema`: `string`, `number`,
+  `option` (matched against `allowedValues` by value or id, sent as `{"id": ...}`), `user`
+  (resolved like the reporter, sent as `{"name": ...}`), `date` (`YYYY-MM-DD`), `datetime`
+  (sent like a worklog start, `yyyy-MM-ddTHH:mm:ss.SSS+zzzz`), and arrays of `option` or
+  `user`, and of `string` only for the labels type (`...:labels`). A list replaces the
+  field's values (`set`, not `add`/`remove`): keeping the request in `fields` keeps one code
+  path, and a list field's add/remove can come later if wanted. Everything else
+  (`option-with-child`, versions, groups, `any`, a field with no schema) is refused with
+  its type, as are standard fields (they have parameters), a name shared by two custom
+  fields (pass the id), the Jira Software fields (pointed to `epic`, `epic_name`,
+  `story_points`) and Sprint (pointed to `jira_move_to_sprint`). Reading: `jira_get_issue`
+  takes `custom_fields`, names looked up in the cached `rest/api/2/field` list (an unknown
+  `customfield_N` id is still asked for), or `all`, which asks Jira for `*all` and returns
+  every non-empty custom field but the Jira Software ones it already shows. Values are
+  simplified: options to their value (a cascading one "parent / child"), people to their
+  display name, other named objects to their name, and the rest as Jira sent them. Chosen
+  over always returning every custom field (hundreds on a large server, mostly empty, and a
+  long `fields` list in the URL) and over one tool parameter per field (ids differ by
+  server). The schema type names come from Jira's field metadata as seen on Data Center;
+  the 11.0.2 spec only types `schema` as `JsonTypeBean`, so they are to be confirmed live.
 - Links read as a sentence: (key, relation, other key). The relation may be a link type's
   name, its outward wording or its inward wording. An inward wording swaps the ends. The
   request puts the sentence's first issue in `inwardIssue`, because Jira treats
@@ -1005,9 +1030,9 @@ Designed for but deferred. [ROADMAP.md](ROADMAP.md) has the ordered backlog and 
   need.
 - **More Confluence:** labels, attachments (for an "About me" photo, say), page comments,
   blog posts, and `@` mentions or user macros written from Markdown.
-- **Other custom Jira fields:** reading and setting `customfield_*` values beyond the agile
-  ones already handled (epic name, epic link, story points), whose shapes vary by field
-  type.
+- **More custom Jira field kinds:** the simple `customfield_*` kinds are read and set by
+  name (see "Other custom fields" under Jira specifics); cascading selects, versions,
+  groups, and adding to or removing from a list field rather than replacing it remain.
 - **More Bitbucket writes:** comments on a file or line of the diff, resolving tasks, and
   editing or deleting the user's own comments.
 - **Microsoft Graph (Microsoft 365 calendar and mail):** a new adapter implementing

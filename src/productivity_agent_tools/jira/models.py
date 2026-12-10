@@ -1,6 +1,6 @@
 """Typed results returned by the Jira tools."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from productivity_agent_tools.writes import WriteReport
 
@@ -37,6 +37,20 @@ class IssueLink(BaseModel):
     summary: str | None = Field(default=None, description="The other issue's summary.")
     status: str | None = Field(default=None, description="The other issue's status.")
     link_id: str | None = Field(default=None, description="Identifier of the link itself.")
+
+
+class CustomFieldValue(BaseModel):
+    """The value of one custom field on an issue."""
+
+    id: str = Field(description="Field id, such as customfield_10010.")
+    name: str = Field(description="Field name as Jira shows it.")
+    type: str | None = Field(
+        default=None, description="Value type, such as string, option or array of user."
+    )
+    value: JsonValue = Field(
+        description="The value: choices as their names, people as display names, lists as "
+        "lists; null when empty."
+    )
 
 
 class IssueDetail(IssueSummary):
@@ -78,6 +92,9 @@ class IssueDetail(IssueSummary):
     sprints: list[str] = Field(
         default_factory=list,
         description="Names of the sprints the issue is in or has been in, closed ones included.",
+    )
+    custom_fields: list[CustomFieldValue] = Field(
+        default_factory=list, description="The custom fields asked for, with their values."
     )
     comments: list[Comment] = Field(
         default_factory=list, description="Most recent comments, oldest first."

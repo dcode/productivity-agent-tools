@@ -134,16 +134,21 @@ def register_jira_tools(
 
     @server.tool(annotations=_READ)
     @_anticipated
-    async def jira_get_issue(key: str, max_comments: int = 10) -> IssueDetail:
+    async def jira_get_issue(
+        key: str, max_comments: int = 10, custom_fields: list[str] | None = None
+    ) -> IssueDetail:
         """Get one issue in full: description, labels, people, and its most recent comments.
 
-        Text fields are in Jira wiki markup, not Markdown.
+        Text fields are in Jira wiki markup, not Markdown. Custom fields (such
+        as Severity or Team) are left out unless asked for by name.
 
         Args:
             key: Issue key, such as ABC-123.
             max_comments: How many of the newest comments to include (0 for none).
+            custom_fields: Custom fields to include, by name as Jira shows them (or id,
+                such as customfield_10010); ["all"] for every custom field that has a value.
         """
-        return await jira.get_issue(key, max_comments)
+        return await jira.get_issue(key, max_comments, custom_fields or ())
 
     @server.tool(annotations=_READ)
     @_anticipated
@@ -312,7 +317,9 @@ def register_jira_tools(
         """List the fields an issue can be edited with, and the values they accept.
 
         Call this before jira_edit_issue when unsure whether a field can be
-        changed or which values (priorities, components, versions) are allowed.
+        changed or which values (priorities, components, versions, a custom
+        field's choices) are allowed. Custom fields have ids starting with
+        customfield_; jira_edit_issue sets them by name.
 
         Args:
             key: Issue key, such as ABC-123.
@@ -342,6 +349,7 @@ def register_jira_tools(
         epic_name: str | None = None,
         epic: str | None = None,
         story_points: float | None = None,
+        custom_fields: dict[str, str | float | list[str]] | None = None,
     ) -> WriteResult:
         """Change an issue's fields. Visible to the whole team; give only what should change.
 
@@ -350,7 +358,13 @@ def register_jira_tools(
         choices. Labels, components and versions are added or removed one by
         one; the rest stay. Status and resolution change through
         jira_transition_issue, the assignee through jira_assign_issue, time
-        spent through jira_log_work, and links through jira_link_issues.
+        spent through jira_log_work, links through jira_link_issues, and
+        sprints through jira_move_to_sprint.
+
+        Custom fields are set by their name on the edit screen (see
+        jira_get_edit_fields): text, numbers, choices, people, dates, dates with
+        times, and lists for multiple choices, people or labels. Other kinds are
+        refused; the user can set those in the browser.
 
         In dry-run mode nothing is sent and the result shows the request that
         would have been made. An identical edit within 30 seconds is not sent again.
@@ -376,6 +390,11 @@ def register_jira_tools(
             epic_name: New short name of an epic (Epic Name).
             epic: Key of the epic to put the issue in (Epic Link), or "none" to take it out.
             story_points: Estimate in story points; a negative number clears it.
+            custom_fields: Custom fields by name (or id) and value, such as
+                {"Severity": "High", "Team": "Platform", "Reviewers": ["kim", "me"]}. A choice
+                takes the option's name, a person "me" or a username, name or email, a date
+                2026-11-30, a date and time 2026-11-30T14:00. A list replaces the field's
+                values and [] empties it; "none" clears a single value.
         """
         issue_key = normalize_issue_key(key)
         changes = FieldChanges(
@@ -398,6 +417,7 @@ def register_jira_tools(
             epic_name=epic_name,
             epic=epic,
             story_points=story_points,
+            custom_fields=custom_fields,
         )
 
         async def send() -> WriteResult:
@@ -442,12 +462,14 @@ def register_jira_tools(
         epic_name: str | None = None,
         epic: str | None = None,
         story_points: float | None = None,
+        custom_fields: dict[str, str | float | list[str]] | None = None,
     ) -> WriteResult:
         """Create a new issue. Visible to the whole team; confirm the details with the user first.
 
         Fields are checked against the project's create screen for that issue
-        type. If the screen requires a field this tool cannot fill (such as a
-        custom field), it says so and nothing is created.
+        type. Custom fields go in custom_fields by name. If the screen requires
+        a field this tool cannot fill (such as a cascading select), it says so
+        and nothing is created.
 
         For agile work: an Epic needs epic_name (a short name, often the same
         as the summary). A Story, Task or Bug goes into an epic with epic (the
@@ -476,6 +498,8 @@ def register_jira_tools(
             epic_name: Short name of the epic, required when creating an Epic.
             epic: Key of the epic this issue belongs to, such as ABC-100.
             story_points: Estimate in story points.
+            custom_fields: Custom fields by name (or id) and value, such as
+                {"Severity": "High"}; the same kinds and forms as in jira_edit_issue.
         """
         project_key = normalize_project_key(project)
         changes = FieldChanges(
@@ -492,6 +516,7 @@ def register_jira_tools(
             epic_name=epic_name,
             epic=epic,
             story_points=story_points,
+            custom_fields=custom_fields,
         )
 
         async def send() -> WriteResult:
