@@ -469,7 +469,9 @@ def register_jira_tools(
         Fields are checked against the project's create screen for that issue
         type. Custom fields go in custom_fields by name. If the screen requires
         a field this tool cannot fill (such as a cascading select), it says so
-        and nothing is created.
+        and nothing is created. Custom fields left out may be filled from the
+        user's config (jira_get_create_fields shows them as config_default);
+        the result lists what was, and a value in custom_fields wins.
 
         For agile work: an Epic needs epic_name (a short name, often the same
         as the summary). A Story, Task or Bug goes into an epic with epic (the
@@ -520,15 +522,22 @@ def register_jira_tools(
         )
 
         async def send() -> WriteResult:
-            chosen, outcome = await jira.create_issue(
+            chosen, outcome, applied = await jira.create_issue(
                 project_key, issue_type, changes, assignee, parent
             )
             new_key = outcome.response.get("key") if isinstance(outcome.response, dict) else None
             issue_key = new_key if isinstance(new_key, str) else f"{project_key} (new)"
+            from_config = f" From the config: {'; '.join(applied)}." if applied else ""
             result = _write_result(
-                "create_issue", issue_key, outcome, f"Created {chosen.name} {issue_key}."
+                "create_issue",
+                issue_key,
+                outcome,
+                f"Created {chosen.name} {issue_key}.{from_config}",
             )
-            return result.model_copy(update={"created_id": new_key}) if new_key else result
+            update: dict[str, object] = {"config_defaults": applied}
+            if new_key:
+                update["created_id"] = new_key
+            return result.model_copy(update=update)
 
         return await _once(
             guard,

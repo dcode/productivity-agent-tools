@@ -147,6 +147,13 @@ class FieldInfo(BaseModel):
     operations: list[str] = Field(
         default_factory=list, description="How it can be changed: set, add, remove, edit."
     )
+    config_default: str | float | list[str] | None = Field(
+        default=None,
+        description=(
+            "The value a new issue gets from the user's config when none is given; "
+            "pass the field in custom_fields to use another."
+        ),
+    )
 
 
 class EditFields(BaseModel):
@@ -191,6 +198,10 @@ class WriteResult(WriteReport):
     issue_key: str = Field(description="Issue the action applies to.")
     created_id: str | None = Field(
         default=None, description="Identifier of the comment or worklog created, if any."
+    )
+    config_defaults: list[str] = Field(
+        default_factory=list,
+        description="Custom fields a new issue got from the user's config, such as 'Team = A'.",
     )
 
 

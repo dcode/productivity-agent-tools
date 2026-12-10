@@ -55,6 +55,13 @@ Last updated: 2026-12-10.
       `custom_fields` by screen name or id for text, number, single and multi choice,
       user(s), date, datetime and labels. Other types are refused with the reason.
       Logic in `jira/custom.py`.
+    - Custom field defaults for new issues (user, 2026-12-10: the skip-level manager
+      added a "Workstream" field; a component would have suited better, but the user
+      does not control the project): `[jira.custom_field_defaults]`, with per-project
+      tables, fills fields on the create screen the agent left out. Shown in
+      `jira_get_create_fields` as `config_default` and listed in the create result.
+      **Next:** the user sets `Workstream` in their config once the field's type and
+      values are seen (`call jira_get_create_fields project=<KEY> issue_type=Task`).
   - **Not yet seen live** (all from the 10.5 OpenAPI spec): see "Confirm against the real
     servers"; the riskiest guesses are the review's `participantStatus` case and the
     JSON diff's shape.
@@ -679,6 +686,8 @@ Last updated: 2026-12-10.
       the backlog
 - [x] Jira custom fields: read by name or id (or all), set the simple kinds on edit and
       create
+- [x] Jira custom field defaults for new issues (`[jira.custom_field_defaults]`, per
+      project too)
 - [x] Jira and Bitbucket together: `jira_get_issue_pull_requests` (Development panel plus
       commits that mention the key), Jira details in `bitbucket_get_pull_request_issues`
 - [x] Safety: `dry_run` on by default, MCP read/write annotations, 30-second repeat suppression
@@ -740,6 +749,9 @@ chance comes up and tick it here.
 - [ ] `jira_get_issue custom_fields='["all"]'`, then setting one choice, one user and
       one date field with `jira_edit_issue` (dry run first). Assumed: schema type names
       and the write shapes (`{"id"}` options, `{"name"}` users, `YYYY-MM-DD` dates).
+- [ ] Workstream default: `call jira_get_create_fields project=<KEY> issue_type=Task` shows
+      the field's type, values and `config_default`; then a dry-run `jira_create_issue`
+      shows it in `fields` and `config_defaults`.
 - [ ] `bitbucket_search_code`, once the server's search index stops returning 503
 - [ ] `call --field` colouring, viewed in a real terminal
 - [ ] The new Bitbucket reads, through `scripts/smoke-test.sh` (fill in the new placeholders):

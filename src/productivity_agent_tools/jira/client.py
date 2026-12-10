@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -17,6 +18,7 @@ from productivity_agent_tools.jira.custom import (
     custom_kind,
     has_value,
     is_custom,
+    on_screen,
     read_value,
     screen_custom_field,
 )
@@ -1127,12 +1129,60 @@ class JiraClient:
             key = normalize_project_key(project)
             return CreateFields(project=key, issue_types=await self.issue_types(key))
         key, types, chosen, fields = await self._create_screen(project, issue_type)
+        defaults: dict[str, CustomValue] = {}
+        for name, value in self._settings.field_defaults(key).items():
+            if on_screen(fields, name):
+                with suppress(AgentToolsError):
+                    defaults.setdefault(screen_custom_field(fields, name, "").id, value)
         return CreateFields(
             project=key,
             issue_types=types,
             issue_type=chosen.name,
-            fields=[meta.info() for meta in fields.values()],
+            fields=[
+                meta.info().model_copy(update={"config_default": defaults.get(meta.id)})
+                for meta in fields.values()
+            ],
         )
+
+    async def _apply_defaults(
+        self, key: str, fields: dict[str, FieldMeta], where: str, values: dict[str, JsonValue]
+    ) -> list[str]:
+        """Fill custom fields from ``[jira.custom_field_defaults]`` that the caller left out.
+
+        A default whose field is not on the create screen is skipped; one whose
+        field is there but whose value does not suit it is an error, so a
+        stale config is noticed rather than ignored.
+
+        Args:
+            key: The project key.
+            fields: The create screen's fields.
+            where: The screen, for messages.
+            values: The fields to send so far, which this adds to.
+
+        Returns:
+            What was filled in, such as "Workstream = Platform".
+
+        Raises:
+            AgentToolsError: If a default does not suit its field.
+        """
+        applied: list[str] = []
+        for name, value in self._settings.field_defaults(key).items():
+            if not on_screen(fields, name):
+                continue
+            try:
+                meta = screen_custom_field(fields, name, where)
+                if meta.id in values:
+                    continue
+                values[meta.id] = await self._custom_value(meta, value)
+            except AgentToolsError as error:
+                raise AgentToolsError(
+                    f"The default for '{name}' in the config's [jira.custom_field_defaults] "
+                    f"cannot be used: {error} Pass the field in custom_fields to override it, "
+                    "and ask the user to fix the config."
+                ) from error
+            shown = ", ".join(value) if isinstance(value, list) else _plain(value)
+            applied.append(f"{meta.name} = {shown}")
+        return applied
 
     async def create_issue(
         self,
@@ -1141,12 +1191,13 @@ class JiraClient:
         changes: FieldChanges,
         assignee: str | None = None,
         parent: str | None = None,
-    ) -> tuple[IssueTypeInfo, WriteOutcome]:
+    ) -> tuple[IssueTypeInfo, WriteOutcome, list[str]]:
         """Create an issue (blocked when dry-run is on).
 
         The project's create screen is checked first, even in dry-run: every
         field must be on it, and every required field without a default must
-        be given.
+        be given. Custom fields the caller left out are filled from
+        ``[jira.custom_field_defaults]`` where the screen has them.
 
         Args:
             project: Project key.
@@ -1157,17 +1208,18 @@ class JiraClient:
             parent: Parent issue key, for a sub-task.
 
         Returns:
-            The issue type used, and the write outcome.
+            The issue type used, the write outcome, and the config defaults filled in.
 
         Raises:
             AgentToolsError: If a field or value is not allowed, a required field is
-                missing, or the request fails.
+                missing, a config default does not suit its field, or the request fails.
         """
         key, _, chosen, fields = await self._create_screen(project, issue_type)
         if not changes.summary or not changes.summary.strip():
             raise AgentToolsError("A new issue needs a summary.")
         where = f"the create screen of {chosen.name} in {key}"
         values = await self._set_values(fields, where, changes)
+        applied = await self._apply_defaults(key, fields, where, values)
         values["project"] = {"key": key}
         values["issuetype"] = {"id": chosen.id}
         for field_id, items in (
@@ -1222,7 +1274,7 @@ class JiraClient:
                 "choose another issue type."
             )
         outcome = await self._core.write("POST", f"{self._api}/issue", {"fields": values})
-        return chosen, outcome
+        return chosen, outcome, applied
 
     async def link_types(self) -> list[LinkType]:
         """List the kinds of links issues can have.

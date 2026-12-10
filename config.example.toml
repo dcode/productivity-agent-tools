@@ -108,6 +108,17 @@ mine-open = "assignee = currentUser() AND resolution = Unresolved ORDER BY updat
 updated-since-yesterday = "assignee = currentUser() AND updated >= startOfDay(-1d) ORDER BY updated DESC"
 current-sprint = "assignee = currentUser() AND sprint in openSprints() ORDER BY status ASC, updated DESC"
 
+# Optional: values for custom fields on new issues, by the name Jira shows (or
+# customfield_N). Used by jira_create_issue when the create screen has the field
+# and the agent gave it no value; a field the screen lacks is skipped. Values are
+# text, a number or a list of names, as in jira_create_issue's custom_fields.
+# [jira.custom_field_defaults]
+# Workstream = "Platform"
+# A table named by a project key overrides the shared values for that project;
+# "" turns a default off there.
+# [jira.custom_field_defaults.OPS]
+# Workstream = "Operations"
+
 # Optional: Bitbucket tools (reads, plus pull-request comments and reviews,
 # which dry_run blocks like Jira's writes). They are off until this table exists.
 # Bitbucket needs its own token: run `productivity-agent-tools set-token bitbucket`.

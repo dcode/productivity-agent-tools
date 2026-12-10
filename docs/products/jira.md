@@ -24,9 +24,35 @@ for the other sources. `doctor` then checks Jira.
 | `default_max_results` | `25` | Rows returned when a call names no limit |
 | `[jira.presets]` | three presets | Named JQL queries the agent can run by name |
 | `tasks_jql` | your unresolved issues | Issues the [Obsidian](obsidian.md#syncing-tasks-and-meetings) sync turns into task notes (100 at most) |
+| `[jira.custom_field_defaults]` | none | Custom field values for new issues; see below |
 
 Presets ship as `mine-open`, `updated-since-yesterday` and `current-sprint`;
 edit them under `[jira.presets]`.
+
+### Defaults for custom fields on new issues
+
+Some teams ask for a custom field on every ticket, such as a workstream.
+`[jira.custom_field_defaults]` fills such fields when `jira_create_issue` is
+not given a value for them:
+
+```toml
+[jira.custom_field_defaults]
+Workstream = "Platform"      # a field by the name Jira shows, or customfield_N
+Tags = ["ops"]               # a list for multiple choice, people or labels
+
+[jira.custom_field_defaults.OPS]
+Workstream = "Operations"    # this project's value instead
+Tags = ""                    # "" turns a default off for this project
+```
+
+Values take the same forms as `custom_fields` (table below). A default is used
+only when the issue type's create screen has the field, so a project without
+it is not affected, and a value the agent passes in `custom_fields` wins
+(`"none"` leaves the field empty). `jira_get_create_fields` shows each default
+as the field's `config_default`, and the create result lists what was filled
+in. A default whose field is on the screen but whose value it no longer allows
+(a retired option, say) stops the create with an error naming the config
+entry, rather than being dropped silently.
 
 ## Tools
 

@@ -94,6 +94,33 @@ def bare_field(field_id: str) -> FieldMeta:
     return FieldMeta(field_id, field_id, False, False, None, None, (), ())
 
 
+def _named(fields: dict[str, FieldMeta], name: str) -> list[FieldMeta]:
+    """Find the fields on a screen with a name or id.
+
+    Args:
+        fields: The screen's fields.
+        name: A field name (any letter case and spacing) or id.
+
+    Returns:
+        The fields it names.
+    """
+    wanted = _folded(name)
+    return [m for m in fields.values() if wanted in {m.id.casefold(), _folded(m.name)}]
+
+
+def on_screen(fields: dict[str, FieldMeta], name: str) -> bool:
+    """Tell whether a screen has a custom field with a name or id.
+
+    Args:
+        fields: The screen's fields.
+        name: A field name (any letter case and spacing) or id.
+
+    Returns:
+        True when at least one custom field there has that name or id.
+    """
+    return any(is_custom(m.id) for m in _named(fields, name))
+
+
 def screen_custom_field(fields: dict[str, FieldMeta], name: str, where: str) -> FieldMeta:
     """Find a custom field on a screen by its name or id, refusing what cannot be set.
 
@@ -110,8 +137,7 @@ def screen_custom_field(fields: dict[str, FieldMeta], name: str, where: str) -> 
             standard or Jira Software field with a parameter of its own, or its type
             is one this tool does not set.
     """
-    wanted = _folded(name)
-    named = [m for m in fields.values() if wanted in {m.id.casefold(), _folded(m.name)}]
+    named = _named(fields, name)
     custom = [m for m in named if is_custom(m.id)]
     if not custom:
         if named:

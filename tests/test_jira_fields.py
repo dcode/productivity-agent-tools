@@ -205,7 +205,7 @@ async def test_create_fields_list_types_then_one_types_fields(
 async def test_create_sends_project_type_and_fields(
     fake: FakeJira, make_jira: Callable[..., JiraClient]
 ) -> None:
-    chosen, outcome = await make_jira(dry_run=False).create_issue(
+    chosen, outcome, _ = await make_jira(dry_run=False).create_issue(
         "abc",
         "Task",
         FieldChanges(

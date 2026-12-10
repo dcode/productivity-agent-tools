@@ -609,6 +609,17 @@ keeps writes behind a dry-run switch that is on by default.
   long `fields` list in the URL) and over one tool parameter per field (ids differ by
   server). The schema type names come from Jira's field metadata as seen on Data Center;
   the 11.0.2 spec only types `schema` as `JsonTypeBean`, so they are to be confirmed live.
+- **Custom field defaults for new issues (2026-12-10)** come from
+  `[jira.custom_field_defaults]`: shared values, and tables named by a project key that
+  override them (`""` or `[]` turns one off). Asked for to fill a "Workstream" field on
+  every new ticket; one generic table was chosen over a `workstream_default` key, so the
+  next such field needs no code. `create_issue` applies them after the caller's values
+  (`_apply_defaults`), only for fields on the create screen (`on_screen`), and skips a
+  field the caller set, even to `none`. A default the screen has but cannot take is an
+  error that names the config entry: a silent skip would file tickets without the field
+  the team asked for. Defaults apply to creates only, never to edits. They show in
+  `jira_get_create_fields` (`config_default`) and in the create result (`config_defaults`,
+  and the message), so the agent can tell the user before and after.
 - Links read as a sentence: (key, relation, other key). The relation may be a link type's
   name, its outward wording or its inward wording. An inward wording swaps the ends. The
   request puts the sentence's first issue in `inwardIssue`, because Jira treats

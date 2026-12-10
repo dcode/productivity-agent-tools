@@ -90,7 +90,7 @@ async def test_an_epic_is_created_with_its_epic_name(
         )
     assert agile.writes() == []
 
-    chosen, outcome = await jira.create_issue(
+    chosen, outcome, _ = await jira.create_issue(
         "ABC", "epic", FieldChanges(summary="Uploads v2", epic_name=" Uploads ")
     )
     (sent,) = agile.writes()
