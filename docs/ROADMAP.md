@@ -35,12 +35,29 @@ Last updated: 2026-12-10.
       any ref).
   - **Local CI (user, 2026-12-10):** the Ansible repository's checks are all in its
     pre-commit hooks, so a run is `uv run pre-commit run --all-files` plus `uv run
-    pytest` from the repository root; the configuration is in its `pyproject.toml`. The
-    user will share their script (2026-12-11 or later) to refine against these tools.
-    **Next for it:** read the script; decide whether the runner lives in this package
-    (a `ci` verb reusing the token and trust) or stays the user's script calling
-    `call`; parse pytest's JUnit XML for test counts and pre-commit's output for
-    annotations (ruff and ansible-lint report `path:line`).
+    pytest` from the repository root; the configuration is in its `pyproject.toml`.
+    The user shared `publish_pr_checks.py` and the repo's `.pre-commit-config.yaml` on
+    2026-12-10 (not committed here; they live in the Ansible repository). The script is
+    standalone: its own HTTP client, config reader (it reads this package's config
+    too) and keychain lookup (`il5-ansible`, then this package's service). It posts a
+    marked PR comment (updated in place), a build status and a Code Insights report
+    with six data fields, no annotations.
+    - **Reviewed, findings given to the user:** it takes `[bitbucket] path` as "" when
+      unset, where this package defaults to `/bitbucket`; pytest runs twice (the
+      `pytest-unit` hook, then the script's own run); results are published for HEAD
+      while untracked files, and `--allow-dirty` without `--dry-run`, can change them,
+      and the fixer hooks rewrite the checkout; the first open PR from the branch is
+      taken when there are several; a failed comment update stops the build status;
+      the insights details always claim 100% coverage; and a missing coverage report
+      shows as 0%.
+    - **Proposed:** run the gates in a temporary `git worktree` of HEAD; `SKIP=pytest-unit`
+      for pre-commit; annotations from ruff's `path:line:col` and ansible-lint's
+      `-f pep8` output (as `bitbucket_report_code_insights` does).
+    - **Open question for the user:** does anyone else run the script? If so it stays
+      standalone and gets the fixes; if not, it can call `productivity-agent-tools call
+      bitbucket_report_build ... --no-dry-run` and drop its own config, token and HTTP
+      code. This package would then need a branch-to-PR lookup and a "find my marked
+      comment" step.
   - **Tabled (user, 2026-12-10):** OneDrive, Teams transcripts and Copilot meeting notes.
     The note-taking app is "Copilot DOD"; a test meeting produced nothing the user could
     find. The proposal stays under "Later".
