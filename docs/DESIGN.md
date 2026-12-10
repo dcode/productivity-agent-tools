@@ -458,7 +458,8 @@ keeps writes behind a dry-run switch that is on by default.
 ### Write safety
 
 - Jira writes in this version are add comment, transition issue (with an optional
-  resolution), log work, assign, edit issue, create issue and link issues.
+  resolution), log work, assign, edit issue, create issue, link issues, and move issues
+  into a sprint or to the backlog.
   Bitbucket writes
   are add a pull-request comment (new, reply or task) and set the user's review (approve,
   needs work, or neither). The ServiceNow write is open an incident
@@ -512,10 +513,10 @@ keeps writes behind a dry-run switch that is on by default.
 - Tools carry MCP read and write annotations so the host's approval mode applies as well.
 - Repeat suppression keys on (issue, comment text), (issue, transition), (issue, duration,
   start, comment), (issue, resolved username), (issue, requested edits), (project, issue type, fields),
-  (issue, relation, other issue), (form, answers), (pull request,
-  parent comment, task flag, comment text) or (pull request, review) with a 30-second window
-  (`repeats.py`). Simultaneous repeats share one in-flight result. Each product has its own
-  guard.
+  (issue, relation, other issue), (issues, sprint id), (issues, backlog), (form, answers),
+  (pull request, parent comment, task flag, comment text) or (pull request, review) with a
+  30-second window (`repeats.py`). Simultaneous repeats share one in-flight result. Each
+  product has its own guard (Jira a second one for the sprint moves, whose result differs).
 - `writes.py` holds what every product's writes share: `WriteRequest`, the `WriteReport`
   base model that each product's result extends (Jira adds the issue key, Bitbucket the
   pull request and new comment id), the dry-run message, and the repeat wrapper.
@@ -551,8 +552,9 @@ keeps writes behind a dry-run switch that is on by default.
   Project, created, updated, `timeoriginalestimate` and `timespent` are read-only here.
 - Creating an issue fills project and issue type itself and leaves reporter to Jira's
   default (the user). A required field without a default that the tool cannot fill, such as
-  a custom field, refuses the create with the field names listed. A sub-task type needs a
-  parent and any other type must not have one.
+  a cascading select, refuses the create with the field names listed; one it can fill is
+  named with the parameter to pass (`custom_fields` for a simple custom field). A sub-task
+  type needs a parent and any other type must not have one.
 - **Jira Software's fields** (Epic Name, Epic Link, Story Points) are custom fields whose
   ids differ on every server. They are recognised by the custom type key in the screen
   metadata (`...:gh-epic-label`, `...:gh-epic-link`); Story Points is a plain number
@@ -561,8 +563,52 @@ keeps writes behind a dry-run switch that is on by default.
   `story_points` (a negative number clears it) and check each against the screen like any
   other field. A create that lacks only these says which parameter to pass. For reading,
   the ids come from `rest/api/2/field`, asked once per server run; a server without them
-  reads issues as before. Sprints are not set here: that needs the board API to turn a
-  sprint name into an id.
+  reads issues as before. The Sprint field (`...:gh-sprint`) is found the same way and
+  read into `sprints` (names), from either the `Sprint@...[id=..,name=..,...]` text Data
+  Center's API v2 sends or objects with a `name`. Sprints are not set through screens:
+  see the next point.
+- **Sprints (2026-12-10)** go through Jira Software's agile API, `rest/agile/1.0` beside
+  `rest/api/2` under the same `path`. Boards come from `GET board` with `type=scrum` and
+  `projectKeyOrId` and/or `name` (a project means all its scrum boards; a board id is read
+  with `GET board/{id}` and a kanban board is refused), sprints from
+  `GET board/{id}/sprint?state=...`, each sprint once across boards. Lists are paged with
+  `startAt`/`maxResults` and read until `isLast` is not `false`, at most 20 pages. The spec
+  (11.0.2) gives these lists' 200 schema as the bare `BoardBean`/`SprintBean`; the page
+  wrapper (`values`, `isLast`) is Atlassian's documented paging and is read defensively.
+  `jira_list_sprints` orders closed sprints by completion (or end) date, then active, then
+  future in board order, and cuts the oldest. `jira_move_to_sprint` resolves a name among
+  the active and future sprints only: exact name first, else a single partial match;
+  several are refused with their ids, and a name that only matches a closed sprint is
+  refused as closed. A numeric value is a sprint id (`GET sprint/{id}`), refused when
+  closed. The move is `POST sprint/{id}/issue` with `{"issues": [keys]}` (204), and
+  `jira_move_to_backlog` is `POST backlog/issue` with the same body, which takes issues out
+  of every active and future sprint. Both take 1 to 50 keys (Jira's limit). Their results
+  are `SprintMoveResult` (the keys, sprint name and id) with a repeat guard of their own;
+  the sprint is resolved before the guard, so a name and its id count as one change.
+- **Other custom fields (2026-12-10)** go through the same screen metadata as the standard
+  ones (`jira/custom.py`). Writing: `jira_edit_issue` and `jira_create_issue` take
+  `custom_fields`, a map from the field's screen name (any letter case, or its id) to a
+  value (text, a number, or a list of names), and it becomes part of `fields` like every
+  other value. What it may be is decided by the screen's `schema`: `string`, `number`,
+  `option` (matched against `allowedValues` by value or id, sent as `{"id": ...}`), `user`
+  (resolved like the reporter, sent as `{"name": ...}`), `date` (`YYYY-MM-DD`), `datetime`
+  (sent like a worklog start, `yyyy-MM-ddTHH:mm:ss.SSS+zzzz`), and arrays of `option` or
+  `user`, and of `string` only for the labels type (`...:labels`). A list replaces the
+  field's values (`set`, not `add`/`remove`): keeping the request in `fields` keeps one code
+  path, and a list field's add/remove can come later if wanted. Everything else
+  (`option-with-child`, versions, groups, `any`, a field with no schema) is refused with
+  its type, as are standard fields (they have parameters), a name shared by two custom
+  fields (pass the id), the Jira Software fields (pointed to `epic`, `epic_name`,
+  `story_points`) and Sprint (pointed to `jira_move_to_sprint`). Reading: `jira_get_issue`
+  takes `custom_fields`, names looked up in the cached `rest/api/2/field` list (an unknown
+  `customfield_N` id is still asked for), or `all`, which asks Jira for `*all` and returns
+  every non-empty custom field but the Jira Software ones it already shows. Values are
+  simplified: options to their value (a cascading one "parent / child"), people to their
+  display name, other named objects to their name, and the rest as Jira sent them. Chosen
+  over always returning every custom field (hundreds on a large server, mostly empty, and a
+  long `fields` list in the URL) and over one tool parameter per field (ids differ by
+  server). The schema type names come from Jira's field metadata as seen on Data Center;
+  the 11.0.2 spec only types `schema` as `JsonTypeBean`, so they are to be confirmed live.
 - Links read as a sentence: (key, relation, other key). The relation may be a link type's
   name, its outward wording or its inward wording. An inward wording swaps the ends. The
   request puts the sentence's first issue in `inwardIssue`, because Jira treats
@@ -1049,9 +1095,9 @@ Designed for but deferred. [ROADMAP.md](ROADMAP.md) has the ordered backlog and 
   need.
 - **More Confluence:** labels, attachments (for an "About me" photo, say), page comments,
   blog posts, and `@` mentions or user macros written from Markdown.
-- **Other custom Jira fields:** reading and setting `customfield_*` values beyond the agile
-  ones already handled (epic name, epic link, story points), whose shapes vary by field
-  type.
+- **More custom Jira field kinds:** the simple `customfield_*` kinds are read and set by
+  name (see "Other custom fields" under Jira specifics); cascading selects, versions,
+  groups, and adding to or removing from a list field rather than replacing it remain.
 - **More Bitbucket writes:** comments on a file or line of the diff, resolving tasks, and
   editing or deleting the user's own comments.
 - **Microsoft Graph (Microsoft 365 calendar and mail):** a new adapter implementing

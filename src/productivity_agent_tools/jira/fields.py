@@ -20,7 +20,8 @@ from productivity_agent_tools.payload import JsonObject, objects, text, value
 MAX_LISTED_VALUES: int = 50
 # Fields Jira fills in itself on create, so a "required" flag on them never needs input.
 _FILLED_ON_CREATE: frozenset[str] = frozenset({"project", "issuetype", "reporter"})
-_CLEAR: frozenset[str] = frozenset({"", "none", "clear", "null"})
+CLEAR_WORDS: frozenset[str] = frozenset({"", "none", "clear", "null"})
+"""Values that clear a single-value field, in any letter case."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,11 @@ class FieldMeta:
     operations: tuple[str, ...]
     custom: str | None = None
 
+    @property
+    def type_name(self) -> str | None:
+        """The schema type for the agent, such as ``string`` or ``array of option``."""
+        return f"{self.type} of {self.items}" if self.type == "array" and self.items else self.type
+
     def info(self) -> FieldInfo:
         """Describe the field for the agent.
 
@@ -61,9 +67,7 @@ class FieldMeta:
             id=self.id,
             name=self.name,
             required=self.required and not self.has_default,
-            type=f"{self.type} of {self.items}"
-            if self.type == "array" and self.items
-            else self.type,
+            type=self.type_name,
             allowed_values=names[:MAX_LISTED_VALUES],
             more_values=max(0, len(names) - MAX_LISTED_VALUES),
             operations=list(self.operations),
@@ -121,6 +125,19 @@ def parse_editmeta(body: JsonValue) -> dict[str, FieldMeta]:
     if not isinstance(fields, dict):
         return {}
     return {fid: _field(fid, raw) for fid, raw in fields.items() if isinstance(raw, dict)}
+
+
+def parse_field_list(body: JsonValue) -> dict[str, FieldMeta]:
+    """Read the server's list of every field (``rest/api/2/field``).
+
+    Args:
+        body: Decoded response: an array of fields that each carry ``id``, ``name``
+            and ``schema``.
+
+    Returns:
+        The fields by id, in the server's order; nothing is required or allowed here.
+    """
+    return {fid: _field(fid, raw) for raw in objects(body) if (fid := text(raw, "id"))}
 
 
 def page_values(body: JsonValue) -> list[JsonObject]:
@@ -189,6 +206,11 @@ STORY_POINTS = AgileField(
     "Story Points", "story_points", names=frozenset({"story points", "story point estimate"})
 )
 AGILE_FIELDS: tuple[AgileField, ...] = (EPIC_NAME, EPIC_LINK, STORY_POINTS)
+"""The Jira Software fields the edit and create tools set."""
+# Read only: issues change sprint through the agile API (jira_move_to_sprint), not a screen.
+SPRINT = AgileField("Sprint", "sprints", custom_suffix=":gh-sprint")
+READ_AGILE_FIELDS: tuple[AgileField, ...] = (*AGILE_FIELDS, SPRINT)
+"""The Jira Software fields ``jira_get_issue`` shows."""
 
 
 def find_agile(fields: dict[str, FieldMeta], kind: AgileField) -> FieldMeta | None:
@@ -327,7 +349,7 @@ def due_date(given: str) -> str | None:
         AgentToolsError: If it is not a date.
     """
     cleaned = given.strip()
-    if cleaned.casefold() in _CLEAR:
+    if cleaned.casefold() in CLEAR_WORDS:
         return None
     try:
         return date.fromisoformat(cleaned).isoformat()

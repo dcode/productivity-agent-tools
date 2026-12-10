@@ -114,6 +114,9 @@ async def test_server_exposes_tools_with_read_write_annotations(
         "jira_create_issue",
         "jira_list_link_types",
         "jira_link_issues",
+        "jira_list_sprints",
+        "jira_move_to_sprint",
+        "jira_move_to_backlog",
     }
     writes = {
         name
@@ -128,6 +131,8 @@ async def test_server_exposes_tools_with_read_write_annotations(
         "jira_edit_issue",
         "jira_create_issue",
         "jira_link_issues",
+        "jira_move_to_sprint",
+        "jira_move_to_backlog",
     }
 
 
