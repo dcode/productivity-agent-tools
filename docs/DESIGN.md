@@ -573,7 +573,22 @@ keeps writes behind a dry-run switch that is on by default.
 
 - Only `bitbucket_add_pull_request_comment` and `bitbucket_review_pull_request` change
   anything. Comments POST to `comments`, tasks to `blocker-comments`, both with an optional
-  `parent` for replies. File and line comments are not offered yet.
+  `parent` for replies.
+- File and line comments (2026-12-10) add an `anchor` to the same request. Bitbucket's
+  anchor needs more than a path and a number: `lineType` (`ADDED`, `REMOVED`, `CONTEXT`),
+  `fileType` (`TO` or `FROM`, the side the number counts on), `srcPath` for a moved file,
+  and, with `diffType` `EFFECTIVE`, the `fromHash`/`toHash` of the diff it was made on. An
+  agent cannot be relied on to give those, so the tool takes `path`, `line` and `side`
+  (`new` or `old`) and works the rest out with two reads, made in dry run too: the
+  pull request's `changes` (up to 1,000 files) to find the file and its old path, by
+  either path, and the JSON diff of that one file (`diff/{path}?withComments=false`, with
+  `srcPath` for a move) to find the line's segment type and the commit pair. A line not
+  in the diff is refused with the line ranges the diff does show on that side, rather
+  than posted somewhere Bitbucket may show as outdated; a binary file takes only a file
+  comment. The message quotes the line (in dry run as well) so a miscounted line is
+  caught before it is sent. A reply with an anchor is refused: it belongs to its
+  thread. Not offered: multi-line ranges (the spec marks `multilineMarker` read-only)
+  and pending (draft) comments for a batched review; see the roadmap.
 - Reviews use `PUT .../participants/{userSlug}` with `APPROVED`, `NEEDS_WORK` or
   `UNAPPROVED`. The older `POST .../approve` was deprecated in 4.2 and cannot mark needs
   work. REST API 1.0 has no "who am I" resource, so the slug comes from

@@ -67,7 +67,7 @@ ACTIVITIES: dict[str, Any] = {
                 "author": {"displayName": "Pat Example"},
                 "createdDate": 1794329000000,
             },
-            "commentAnchor": {"path": "src/upload.py"},
+            "commentAnchor": {"path": "src/upload.py", "line": 11},
         },
         {"action": "COMMENTED", "comment": {"id": 2, "text": "middle"}},
         {"action": "COMMENTED", "comment": {"id": 1, "text": "oldest"}},
@@ -106,6 +106,60 @@ CHANGES: list[dict[str, Any]] = [
     },
 ]
 DIFF = "diff --git a/src/upload.py b/src/upload.py\n-old\n+new\n"
+FILE_DIFF: dict[str, Any] = {
+    "fromHash": "base111",
+    "toHash": "abc123",
+    "contextLines": 10,
+    "diffs": [
+        {
+            "source": {"toString": "src/upload.py"},
+            "destination": {"toString": "src/upload.py"},
+            "hunks": [
+                {
+                    "sourceLine": 10,
+                    "sourceSpan": 3,
+                    "destinationLine": 10,
+                    "destinationSpan": 4,
+                    "segments": [
+                        {
+                            "type": "CONTEXT",
+                            "lines": [
+                                {"source": 10, "destination": 10, "line": "def upload(path):"}
+                            ],
+                        },
+                        {
+                            "type": "REMOVED",
+                            "lines": [{"source": 11, "destination": 11, "line": "    send(path)"}],
+                        },
+                        {
+                            "type": "ADDED",
+                            "lines": [
+                                {"source": 12, "destination": 11, "line": "    retry(send, path)"},
+                                {"source": 12, "destination": 12, "line": ""},
+                            ],
+                        },
+                        {
+                            "type": "CONTEXT",
+                            "lines": [{"source": 12, "destination": 13, "line": "    return True"}],
+                        },
+                    ],
+                },
+                {
+                    "sourceLine": 40,
+                    "sourceSpan": 1,
+                    "destinationLine": 41,
+                    "destinationSpan": 1,
+                    "segments": [
+                        {"type": "CONTEXT", "lines": [{"source": 40, "destination": 41}]},
+                        {"type": "CONFLICT", "lines": [{"source": 41, "destination": 42}]},
+                    ],
+                },
+            ],
+            "truncated": False,
+        }
+    ],
+    "truncated": False,
+}
 
 
 SEARCH: dict[str, Any] = {
@@ -295,6 +349,10 @@ class FakeBitbucket:
         self.issue_commits: httpx.Response = httpx.Response(
             200, json={"values": ISSUE_COMMITS, "isLastPage": False}
         )
+        self.changes: list[dict[str, Any]] = list(CHANGES)
+        self.file_diffs: dict[str, httpx.Response] = {
+            "src/upload.py": httpx.Response(200, json=FILE_DIFF)
+        }
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -346,7 +404,15 @@ class FakeBitbucket:
         if path == f"{base}/commits":
             return httpx.Response(200, json={"values": COMMITS, "isLastPage": True})
         if path == f"{base}/changes":
-            return httpx.Response(200, json={"values": CHANGES, "isLastPage": True})
+            start = int(request.url.params.get("start", "0"))
+            end = start + int(request.url.params.get("limit", "25"))
+            page = self.changes[start:end]
+            return httpx.Response(
+                200, json={"values": page, "isLastPage": end >= len(self.changes)}
+            )
+        if path.startswith(f"{base}/diff/"):
+            missing = httpx.Response(404, json={"errors": [{"message": "No such path"}]})
+            return self.file_diffs.get(path.removeprefix(f"{base}/diff/"), missing)
         if path == f"{base}.diff":
             return self.diff
         if path == f"{base}/activities":
@@ -460,7 +526,9 @@ async def test_detail_has_newest_comments_oldest_first_and_builds(
     assert detail.created == "2026-11-10T08:40:00+00:00"
     assert detail.latest_commit == "abc123"
     assert [c.text for c in detail.comments] == ["middle", "newest"]
-    assert (detail.comments[1].author, detail.comments[1].file) == ("Pat Example", "src/upload.py")
+    newest = detail.comments[1]
+    assert (newest.author, newest.file, newest.line) == ("Pat Example", "src/upload.py", 11)
+    assert detail.comments[0].line is None
     assert [(b.state, b.name, b.url) for b in detail.builds] == [
         ("FAILED", "unit", "https://ci.example/1")
     ]
@@ -1550,3 +1618,288 @@ async def test_the_code_search_tool_reaches_the_search(
     search = bitbucket.requests[-1]
     assert search.url.path == "/bitbucket/rest/search/1.0/search"
     assert json.loads(search.content)["query"] == "retry project:OPS"
+
+
+ANCHOR_BASE: dict[str, Any] = {"path": "src/upload.py", "diffType": "EFFECTIVE"}
+HASHES: dict[str, Any] = {"fromHash": "base111", "toHash": "abc123"}
+
+
+@pytest.mark.parametrize(
+    ("line", "side", "expected", "where"),
+    [
+        (
+            11,
+            "new",
+            {"line": 11, "lineType": "ADDED", "fileType": "TO"},
+            "src/upload.py line 11 of the new version (added: retry(send, path))",
+        ),
+        (
+            12,
+            " New ",
+            {"line": 12, "lineType": "ADDED", "fileType": "TO"},
+            "src/upload.py line 12 of the new version (added)",
+        ),
+        (
+            13,
+            "new",
+            {"line": 13, "lineType": "CONTEXT", "fileType": "TO"},
+            "src/upload.py line 13 of the new version (unchanged: return True)",
+        ),
+        (
+            11,
+            "old",
+            {"line": 11, "lineType": "REMOVED", "fileType": "FROM"},
+            "src/upload.py line 11 of the old version (removed: send(path))",
+        ),
+        (
+            10,
+            "OLD",
+            {"line": 10, "lineType": "CONTEXT", "fileType": "FROM"},
+            "src/upload.py line 10 of the old version (unchanged: def upload(path):)",
+        ),
+    ],
+)
+async def test_line_anchors_say_which_side_and_kind_of_line(
+    bitbucket: FakeBitbucket,
+    client: BitbucketClient,
+    line: int,
+    side: str,
+    expected: dict[str, Any],
+    where: str,
+) -> None:
+    anchor = await client.comment_anchor("uploader", 42, "src/upload.py", line, side, "OPS")
+    assert anchor.body == {**ANCHOR_BASE, **expected, **HASHES}
+    assert anchor.where == where
+    diff = bitbucket.requests[-1]
+    assert diff.url.path.endswith("/pull-requests/42/diff/src/upload.py")
+    assert dict(diff.url.params) == {"withComments": "false"}
+
+
+async def test_file_anchor_reads_no_diff_and_finds_moved_files_by_either_path(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    whole = await client.comment_anchor("uploader", 42, " /src/upload.py ", project="OPS")
+    assert whole.body == ANCHOR_BASE
+    assert whole.where == "src/upload.py (the whole file)"
+    moved = {"path": "docs/retry.md", "diffType": "EFFECTIVE", "srcPath": "docs/old.md"}
+    for name in ("docs/retry.md", "docs/old.md"):
+        assert (await client.comment_anchor("uploader", 42, name, project="OPS")).body == moved
+    assert not any("/diff/" in r.url.path for r in bitbucket.requests)
+
+
+async def test_moved_file_lines_ask_for_the_old_path_and_keep_it(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    single = {key: value for key, value in FILE_DIFF["diffs"][0].items() if key != "truncated"}
+    bitbucket.file_diffs["docs/retry.md"] = httpx.Response(200, json=single)
+    anchor = await client.comment_anchor("uploader", 42, "docs/retry.md", 41, project="OPS")
+    assert anchor.body == {
+        "path": "docs/retry.md",
+        "diffType": "EFFECTIVE",
+        "srcPath": "docs/old.md",
+        "line": 41,
+        "lineType": "CONTEXT",
+        "fileType": "TO",
+    }
+    assert anchor.where == "docs/retry.md line 41 of the new version (unchanged)"
+    assert bitbucket.requests[-1].url.params["srcPath"] == "docs/old.md"
+
+
+async def test_lines_outside_the_diff_are_refused_with_the_lines_it_shows(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    with pytest.raises(AgentToolsError) as caught:
+        await client.comment_anchor("uploader", 42, "src/upload.py", 30, project="OPS")
+    message = str(caught.value)
+    assert "Line 30 of src/upload.py is not in the pull request's diff" in message
+    assert "On the new side the diff shows lines 10-13, 41." in message
+    assert "side=old" in message
+    assert "cut the diff short" not in message
+
+    with pytest.raises(AgentToolsError, match=r"old side the diff shows lines 10-12, 40\. "):
+        await client.comment_anchor("uploader", 42, "src/upload.py", 41, "old", "OPS")
+
+
+async def test_a_cut_diff_and_a_side_without_lines_are_explained(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    deleted = {
+        "toHash": "abc123",
+        "truncated": True,
+        "diffs": [
+            {
+                "hunks": [
+                    {
+                        "sourceLine": 1,
+                        "sourceSpan": 2,
+                        "destinationLine": 0,
+                        "destinationSpan": 0,
+                        "segments": [
+                            {"type": "REMOVED", "lines": [{"source": 1}, {"source": 2}]},
+                        ],
+                    },
+                    {"segments": "not a list"},
+                ]
+            }
+        ],
+    }
+    bitbucket.file_diffs["src/upload.py"] = httpx.Response(200, json=deleted)
+    with pytest.raises(AgentToolsError) as caught:
+        await client.comment_anchor("uploader", 42, "src/upload.py", 1, project="OPS")
+    message = str(caught.value)
+    assert "has no lines on the new side (change: MODIFY). Use side=old" in message
+    assert message.endswith("The server cut the diff short, so later lines may be missing.")
+
+    anchor = await client.comment_anchor("uploader", 42, "src/upload.py", 2, "old", "OPS")
+    assert anchor.body == {
+        **ANCHOR_BASE,
+        "line": 2,
+        "lineType": "REMOVED",
+        "fileType": "FROM",
+        "toHash": "abc123",
+    }
+
+
+async def test_binary_files_take_only_file_comments(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    bitbucket.file_diffs["src/upload.py"] = httpx.Response(
+        200, json={"diffs": [{"binary": True, "truncated": True}]}
+    )
+    with pytest.raises(AgentToolsError, match="binary file, so it has no lines"):
+        await client.comment_anchor("uploader", 42, "src/upload.py", 1, project="OPS")
+
+
+async def test_files_the_pull_request_does_not_change_are_refused_with_the_list(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    with pytest.raises(AgentToolsError) as caught:
+        await client.comment_anchor("uploader", 42, "README.md", project="OPS")
+    assert str(caught.value) == (
+        "'README.md' is not one of the files this pull request changes. "
+        "Files it changes: src/upload.py, docs/retry.md."
+    )
+
+    bitbucket.changes = [{"path": {"toString": f"f{n}.py"}, "type": "ADD"} for n in range(150)]
+    with pytest.raises(AgentToolsError, match=r"f19\.py and 130 more\.$"):
+        await client.comment_anchor("uploader", 42, "README.md", project="OPS")
+    starts = [r.url.params["start"] for r in bitbucket.requests if r.url.path.endswith("/changes")]
+    assert starts[-2:] == ["0", "100"]
+
+    bitbucket.changes = [{"path": {"toString": f"f{n}.py"}} for n in range(1001)]
+    with pytest.raises(AgentToolsError, match=r"changes \(searched the first 1,000\)\."):
+        await client.comment_anchor("uploader", 42, "README.md", project="OPS")
+
+    for changes in ([], [{"type": "ADD"}]):
+        bitbucket.changes = changes
+        with pytest.raises(AgentToolsError, match=r"Files it changes: none\.$"):
+            await client.comment_anchor("uploader", 42, "README.md", project="OPS")
+
+
+async def test_a_file_only_named_as_its_old_path_keeps_that_path(
+    bitbucket: FakeBitbucket, client: BitbucketClient
+) -> None:
+    bitbucket.changes = [{"srcPath": {"toString": "gone.py"}, "type": "DELETE"}]
+    anchor = await client.comment_anchor("uploader", 42, "gone.py", project="OPS")
+    assert anchor.body == {"path": "gone.py", "diffType": "EFFECTIVE", "srcPath": "gone.py"}
+
+
+@pytest.mark.parametrize(
+    ("path", "line", "side", "message"),
+    [
+        ("src/upload.py", 1, "left", "not a valid side. Use one of: new, old"),
+        ("src/upload.py", 0, "new", "0 is not a valid line number"),
+        (" / ", None, "new", "file path must not be empty"),
+    ],
+)
+async def test_bad_anchors_are_refused_before_any_request(
+    bitbucket: FakeBitbucket,
+    client: BitbucketClient,
+    path: str,
+    line: int | None,
+    side: str,
+    message: str,
+) -> None:
+    with pytest.raises(AgentToolsError, match=message):
+        await client.comment_anchor("uploader", 42, path, line, side, "OPS")
+    assert bitbucket.requests == []
+
+
+async def test_anchored_comments_and_tasks_carry_the_anchor(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    client = _live(make_api)
+    anchor = await client.comment_anchor("uploader", 42, "src/upload.py", 11, project="OPS")
+    await client.add_comment("uploader", 42, "Why three?", "OPS", anchor=anchor)
+    await client.add_comment("uploader", 42, "Test this", "OPS", task=True, anchor=anchor)
+    with pytest.raises(AgentToolsError, match="A reply goes in its comment's thread"):
+        await client.add_comment("uploader", 42, "No", "OPS", reply_to=3, anchor=anchor)
+    comment, task = _writes(bitbucket)
+    assert comment.url.path.endswith("/comments")
+    assert task.url.path.endswith("/blocker-comments")
+    expected = {**ANCHOR_BASE, "line": 11, "lineType": "ADDED", "fileType": "TO", **HASHES}
+    assert json.loads(comment.content) == {"text": "Why three?", "anchor": expected}
+    assert json.loads(task.content) == {"text": "Test this", "anchor": expected}
+
+
+async def test_inline_comment_tool_quotes_the_line_in_dry_run_and_when_sent(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    settings = _settings(default_project="OPS")
+    pull = {"repository": "uploader", "pull_request_id": 42}
+    inline = {**pull, "text": "Why three?", "path": "src/upload.py", "line": 11}
+
+    dry = build_server(settings, {"bitbucket": Connected(make_api())})
+    blocked = _structured(await dry.call_tool("bitbucket_add_pull_request_comment", inline))
+    assert blocked["sent"] is False
+    assert blocked["message"].endswith(
+        "It would go on src/upload.py line 11 of the new version (added: retry(send, path))."
+    )
+    assert blocked["request"]["body"]["anchor"]["lineType"] == "ADDED"
+
+    live = build_server(settings, {"bitbucket": Connected(make_api(dry_run=False))})
+    sent = _structured(await live.call_tool("bitbucket_add_pull_request_comment", inline))
+    assert sent["message"] == (
+        "Comment added on src/upload.py line 11 of the new version (added: retry(send, path)) "
+        "in OPS/uploader pull request 42."
+    )
+    assert sent["url"].endswith("?commentId=76")
+    other_side = _structured(
+        await live.call_tool("bitbucket_add_pull_request_comment", {**inline, "side": "old"})
+    )
+    assert other_side["repeat_suppressed"] is False
+    assert other_side["message"].startswith("Comment added on src/upload.py line 11 of the old")
+    task = _structured(
+        await live.call_tool(
+            "bitbucket_add_pull_request_comment",
+            {**pull, "text": "Docs?", "path": "docs/retry.md", "task": True},
+        )
+    )
+    assert task["message"] == (
+        "Task added on docs/retry.md (the whole file) in OPS/uploader pull request 42."
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"line": 3}, "Give the file's path with line"),
+        ({"path": "src/upload.py", "reply_to": 3}, "A reply goes in its comment's thread"),
+        ({"path": "src/upload.py", "line": 99}, "Line 99 of src/upload.py is not in the"),
+    ],
+)
+async def test_inline_comment_tool_refusals_send_nothing(
+    bitbucket: FakeBitbucket,
+    make_api: Callable[..., AtlassianClient],
+    arguments: dict[str, Any],
+    message: str,
+) -> None:
+    server = build_server(
+        _settings(default_project="OPS"), {"bitbucket": Connected(make_api(dry_run=False))}
+    )
+    with pytest.raises(ToolError, match=message):
+        await server.call_tool(
+            "bitbucket_add_pull_request_comment",
+            {"repository": "uploader", "pull_request_id": 42, "text": "hi", **arguments},
+        )
+    assert _writes(bitbucket) == []

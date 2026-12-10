@@ -38,6 +38,7 @@ class PullRequestComment(BaseModel):
     created: str | None = Field(default=None, description="Creation timestamp (ISO 8601).")
     text: str = Field(description="Comment text in Markdown.")
     file: str | None = Field(default=None, description="File the comment is on, if any.")
+    line: int | None = Field(default=None, description="Line of the file it is on, if any.")
 
 
 class TestResults(BaseModel):

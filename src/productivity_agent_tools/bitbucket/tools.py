@@ -551,17 +551,30 @@ def register_bitbucket_tools(
         project: str | None = None,
         reply_to: int | None = None,
         task: bool = False,
+        path: str | None = None,
+        line: int | None = None,
+        side: str = "new",
     ) -> PullRequestWriteResult:
-        """Comment on a pull request, reply to a comment, or add a task. Visible to the team.
+        """Comment on a pull request, a file or one line of its diff, or reply. Visible to the team.
 
         Write the text in Markdown. The comment is attributed to the user. To
         reply, pass the id of the comment from bitbucket_get_pull_request or
-        bitbucket_get_pull_request_activity. With task=true the comment becomes
-        a task that must be resolved before merging.
+        bitbucket_get_pull_request_activity; a reply stays in its thread, so
+        leave out path and line. With task=true the comment becomes a task
+        that must be resolved before merging.
+
+        For an inline comment pass path (a file the pull request changes,
+        as bitbucket_get_pull_request_changes lists it) and line. line counts
+        lines in the changed file (side=new, for added and unchanged lines,
+        the "+" numbers of the diff's @@ headers) or in the file before the
+        change (side=old, for removed lines, the "-" numbers). The line must be
+        in the diff; if it is not, the error lists the lines that are. Leave
+        out line to comment on the whole file. The result's message quotes the
+        line, so check it is the one you meant.
 
         In dry-run mode nothing is sent and the result shows the request that
         would have been made. Call this once per comment: an identical comment
-        on the same pull request within 30 seconds is not sent again.
+        on the same place within 30 seconds is not sent again.
 
         Args:
             repository: Repository slug, such as my-service.
@@ -570,23 +583,42 @@ def register_bitbucket_tools(
             project: Project key; leave out to use the default project.
             reply_to: Id of the comment to reply to; leave out for a new comment.
             task: True to add a task (blocker comment) instead of a plain comment.
+            path: File to comment on, such as src/app.py; leave out for the pull request.
+            line: Line of that file to comment on; leave out for the whole file.
+            side: new (default) to count lines in the changed file, old in the old file.
         """
         key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
+        if line is not None and path is None:
+            raise AgentToolsError("Give the file's path with line.")
+        if path is not None and reply_to is not None:
+            raise AgentToolsError(
+                "A reply goes in its comment's thread, wherever that is. Leave out path and "
+                "line, or leave out reply_to."
+            )
 
         async def send() -> PullRequestWriteResult:
-            outcome = await bitbucket.add_comment(slug, number, text, key, reply_to, task)
+            anchor = (
+                await bitbucket.comment_anchor(slug, number, path, line, side, key)
+                if path is not None
+                else None
+            )
+            outcome = await bitbucket.add_comment(slug, number, text, key, reply_to, task, anchor)
             kind = "Task" if task else "Reply" if reply_to is not None else "Comment"
+            target = f"{key}/{slug} pull request {number}"
+            done = (
+                f"{kind} added on {anchor.where} in {target}."
+                if anchor is not None
+                else f"{kind} added to {target}."
+            )
+            fields = report("add_task" if task else "add_comment", "Bitbucket", outcome, done)
+            if anchor is not None and not outcome.sent:
+                fields["message"] = f"{fields['message']} It would go on {anchor.where}."
             new_id = outcome.response.get("id") if isinstance(outcome.response, dict) else None
             comment_id = new_id if isinstance(new_id, int) else None
             page = bitbucket.pull_request_url(key, slug, number)
             return PullRequestWriteResult.model_validate(
                 {
-                    **report(
-                        "add_task" if task else "add_comment",
-                        "Bitbucket",
-                        outcome,
-                        f"{kind} added to {key}/{slug} pull request {number}.",
-                    ),
+                    **fields,
                     "project": key,
                     "repository": slug,
                     "pull_request_id": number,
@@ -595,7 +627,8 @@ def register_bitbucket_tools(
                 }
             )
 
-        return await once(guard, ("add_comment", key, slug, number, reply_to, task, text), send)
+        signature = ("add_comment", key, slug, number, reply_to, task, path, line, side, text)
+        return await once(guard, signature, send)
 
     @server.tool(annotations=IDEMPOTENT_WRITE)
     @anticipated

@@ -47,7 +47,7 @@ writes, and store it with `set-token bitbucket`.
 | `bitbucket_list_required_builds` | read | Builds that must pass before a repository's pull requests can merge |
 | `bitbucket_get_deployment` | read | One deployment's state, by key, environment and run number |
 | `bitbucket_create_branch` | write | Create a feature, bugfix, hotfix, release or custom branch, named after a Jira issue |
-| `bitbucket_add_pull_request_comment` | write | Comment on a pull request, reply to a comment, or add a task (Markdown) |
+| `bitbucket_add_pull_request_comment` | write | Comment on a pull request, a changed file or one line of its diff, reply to a comment, or add a task (Markdown) |
 | `bitbucket_review_pull_request` | write | Approve, mark as needing work, or withdraw your review |
 
 ## Notes
@@ -65,6 +65,16 @@ summary is looked up when Jira is configured. The branch starts from the model's
 development branch (its production branch for a hotfix) unless you name a start
 point. Because the name carries the issue key, the branch shows up on the issue
 in Jira.
+
+An inline comment names the file (`path`) and, for one line, `line`. Lines are
+counted in the changed file (`side=new`, the default: added and unchanged lines)
+or in the file before the change (`side=old`: removed lines), as the `+` and `-`
+numbers of the diff's `@@` headers count them. The tool reads the pull request's
+diff of that file to tell Bitbucket what kind of line it is, so the line must be
+in the diff; if it is not, the error lists the lines that are. The result quotes
+the line, in dry run too, so you and the agent can check it is the right one.
+Leave out `line` to comment on the whole file. A task (`task=true`) can be
+anchored the same way; a reply cannot, as it stays in its thread.
 
 A review is recorded as the token's owner, so the server needs your Bitbucket
 user slug. It asks Bitbucket once per run (`bitbucket_status` shows the answer).

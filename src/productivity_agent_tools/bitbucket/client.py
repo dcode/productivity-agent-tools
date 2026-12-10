@@ -3,6 +3,7 @@
 import html
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
 from urllib.parse import quote
@@ -66,7 +67,18 @@ REVIEWS: dict[str, str] = {
     "needs_work": "NEEDS_WORK",
     "unapprove": "UNAPPROVED",
 }
+SIDES: tuple[str, ...] = ("new", "old")
 MAX_RESULTS_LIMIT: int = 100
+_CHANGES_PAGES: int = 10
+"""Pages of changed files searched for a comment's file: up to 1,000 files."""
+_LISTED_FILES: int = 20
+"""Changed files named when a comment's file is not among them."""
+_SIDE: dict[str, tuple[str, str, str, str]] = {
+    "new": ("TO", "destination", "ADDED", "destinationLine"),
+    "old": ("FROM", "source", "REMOVED", "sourceLine"),
+}
+"""Per side of the diff: the anchor's fileType, the diff line's number key, the
+segment type a change has on that side, and the hunk's first-line key."""
 DEFAULT_DIFF_CHARS: int = 20_000
 MAX_DIFF_CHARS: int = 100_000
 _ACTIVITY_PAGE: int = 100
@@ -101,6 +113,35 @@ def _choice(value: str, allowed: tuple[str, ...], what: str) -> str:
     if cleaned not in allowed:
         raise AgentToolsError(f"'{value}' is not a valid {what}. Use one of: {', '.join(allowed)}.")
     return cleaned
+
+
+@dataclass(frozen=True, slots=True)
+class CommentAnchor:
+    """Where in a pull request's diff a comment goes."""
+
+    body: dict[str, JsonValue]
+    """The anchor as Bitbucket's comment request takes it."""
+    where: str
+    """The place in words, for the tool's message."""
+
+
+def _ranges(hunks: Sequence[JsonObject], first_key: str) -> list[tuple[int, int]]:
+    """List the line ranges a diff's hunks show on one side.
+
+    Args:
+        hunks: The diff's hunks.
+        first_key: ``sourceLine`` or ``destinationLine``.
+
+    Returns:
+        First and last line of each hunk that has lines on that side.
+    """
+    span_key = first_key.replace("Line", "Span")
+    ranges: list[tuple[int, int]] = []
+    for hunk in hunks:
+        first, span = number(hunk, first_key), number(hunk, span_key)
+        if first is not None and span:
+            ranges.append((first, first + span - 1))
+    return ranges
 
 
 def normalize_review(review: str) -> str:
@@ -1068,6 +1109,7 @@ class BitbucketClient:
                     created=_timestamp(item.get("comment"), "createdDate"),
                     text=text(item, "comment", "text") or "",
                     file=text(item, "commentAnchor", "path"),
+                    line=number(item, "commentAnchor", "line"),
                 )
                 for item in reversed(newest_first)
             ]
@@ -1559,6 +1601,151 @@ class BitbucketClient:
         at = quote(f"refs/heads/{branch}", safe="")
         return f"{self.base_url}/projects/{project}/repos/{repository}/browse?at={at}"
 
+    async def _changed_file(self, base: str, path: str) -> ChangedFile:
+        """Find one of the files a pull request changes, by its new or old path.
+
+        Args:
+            base: API path of the pull request.
+            path: The file's path as the caller gave it.
+
+        Returns:
+            The changed file.
+
+        Raises:
+            AgentToolsError: If the pull request does not change that file, or a
+                request fails.
+        """
+        wanted = path.strip().strip("/")
+        if not wanted:
+            raise AgentToolsError("The file path must not be empty.")
+        seen: list[str] = []
+        start = 0
+        more = True
+        for _ in range(_CHANGES_PAGES):
+            items, more = await self._page(
+                f"{base}/changes", {"limit": MAX_RESULTS_LIMIT, "start": start}, "change list"
+            )
+            for item in items:
+                after = text(item, "path", "toString") or ""
+                before = text(item, "srcPath", "toString")
+                if wanted in (after, before):
+                    return ChangedFile(
+                        path=after or wanted,
+                        change=text(item, "type") or "UNKNOWN",
+                        previous_path=before if before and before != after else None,
+                    )
+                if after:
+                    seen.append(after)
+            if not more or not items:
+                break
+            start += len(items)
+        named = ", ".join(seen[:_LISTED_FILES])
+        rest = len(seen) - _LISTED_FILES
+        listing = f"{named} and {rest} more" if rest > 0 else named or "none"
+        searched = " (searched the first 1,000)" if more else ""
+        raise AgentToolsError(
+            f"'{wanted}' is not one of the files this pull request changes{searched}. "
+            f"Files it changes: {listing}."
+        )
+
+    async def comment_anchor(
+        self,
+        repository: str,
+        pull_request_id: int,
+        path: str,
+        line: int | None = None,
+        side: str = "new",
+        project: str | None = None,
+    ) -> CommentAnchor:
+        """Work out where a comment on a file, or on one line of it, goes.
+
+        The file must be one the pull request changes. For a line, the
+        pull request's diff of that file is read to find whether the line was
+        added, removed or left as context, which Bitbucket's anchor needs, and
+        the diff's commit pair is kept so the comment stays on the diff it was
+        made against. These are reads, so they happen in dry-run too.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            path: Path of the file, its new path if the pull request moves it.
+            line: Line number in the file, or None for a comment on the whole file.
+            side: new to count lines in the changed file, old in the file before.
+            project: Project key, or None for the default project.
+
+        Returns:
+            The anchor and a description of the place.
+
+        Raises:
+            AgentToolsError: If a parameter is invalid, the line is not in the
+                diff, or a request fails.
+        """
+        chosen = _choice(side, SIDES, "side")
+        if line is not None and line < 1:
+            raise AgentToolsError(f"{line} is not a valid line number.")
+        base = self._pull_path(project, repository, pull_request_id)
+        changed = await self._changed_file(base, path)
+        anchor: dict[str, JsonValue] = {"path": changed.path, "diffType": "EFFECTIVE"}
+        if changed.previous_path:
+            anchor["srcPath"] = changed.previous_path
+        if line is None:
+            return CommentAnchor(anchor, f"{changed.path} (the whole file)")
+
+        params: dict[str, str | int] = {"withComments": "false"}
+        if changed.previous_path:
+            params["srcPath"] = changed.previous_path
+        body = as_object(
+            await self._core.get(f"{base}/diff/{quote(changed.path)}", params=params), "diff"
+        )
+        diffs = objects(body.get("diffs")) if "diffs" in body else [body]
+        file_type, line_key, changed_type, first_key = _SIDE[chosen]
+        hunks: list[JsonObject] = []
+        truncated = body.get("truncated") is True
+        for diff in diffs:
+            if diff.get("binary") is True:
+                raise AgentToolsError(
+                    f"{changed.path} is a binary file, so it has no lines to comment on. "
+                    "Leave out line to comment on the whole file."
+                )
+            truncated = truncated or diff.get("truncated") is True
+            hunks.extend(objects(diff.get("hunks")))
+        for hunk in hunks:
+            for segment in objects(hunk.get("segments")):
+                kind = text(segment, "type")
+                if kind not in (changed_type, "CONTEXT"):
+                    continue
+                for row in objects(segment.get("lines")):
+                    if number(row, line_key) != line:
+                        continue
+                    anchor |= {"line": line, "lineType": kind, "fileType": file_type}
+                    for key in ("fromHash", "toHash"):
+                        if commit := text(body, key):
+                            anchor[key] = commit
+                    content = (text(row, "line") or "").strip()
+                    shown = f": {content[:80]}" if content else ""
+                    state = "unchanged" if kind == "CONTEXT" else kind.lower()
+                    version = "new version" if chosen == "new" else "old version"
+                    return CommentAnchor(
+                        anchor, f"{changed.path} line {line} of the {version} ({state}{shown})"
+                    )
+
+        other = "old" if chosen == "new" else "new"
+        cut = " The server cut the diff short, so later lines may be missing." if truncated else ""
+        ranges = _ranges(hunks, first_key)
+        if not ranges:
+            raise AgentToolsError(
+                f"The diff of {changed.path} has no lines on the {chosen} side "
+                f"(change: {changed.change}). Use side={other}, or leave out line to comment "
+                f"on the whole file.{cut}"
+            )
+        listed = ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
+        raise AgentToolsError(
+            f"Line {line} of {changed.path} is not in the pull request's diff. On the "
+            f"{chosen} side the diff shows lines {listed}. Comment on one of those, use "
+            f"side={other} for a removed line, or leave out line to comment on the whole "
+            f"file.{cut}"
+        )
+
     async def add_comment(
         self,
         repository: str,
@@ -1567,6 +1754,7 @@ class BitbucketClient:
         project: str | None = None,
         reply_to: int | None = None,
         task: bool = False,
+        anchor: CommentAnchor | None = None,
     ) -> WriteOutcome:
         """Add a comment, reply or task to a pull request (blocked when dry-run is on).
 
@@ -1577,6 +1765,8 @@ class BitbucketClient:
             project: Project key, or None for the default project.
             reply_to: Identifier of the comment to reply to, or None for a new thread.
             task: Post it as a task (a blocker comment) that must be resolved.
+            anchor: Where in the diff it goes, from ``comment_anchor``; None for the
+                pull request as a whole.
 
         Returns:
             The write outcome.
@@ -1589,9 +1779,16 @@ class BitbucketClient:
             raise AgentToolsError("Comment text must not be empty.")
         if reply_to is not None and reply_to < 1:
             raise AgentToolsError(f"{reply_to} is not a valid comment identifier.")
+        if reply_to is not None and anchor is not None:
+            raise AgentToolsError(
+                "A reply goes in its comment's thread, wherever that is. Leave out the file "
+                "and line, or leave out reply_to."
+            )
         payload: dict[str, JsonValue] = {"text": comment}
         if reply_to is not None:
             payload["parent"] = {"id": reply_to}
+        if anchor is not None:
+            payload["anchor"] = dict(anchor.body)
         return await self._core.write(
             "POST", f"{base}/{'blocker-comments' if task else 'comments'}", payload
         )

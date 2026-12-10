@@ -3,10 +3,30 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-11-27.
+Last updated: 2026-12-10.
 
 ## Where things stand
 
+- **Inline pull-request comments, and a discussion of what comes next (branch
+  `claude/nifty-cerf-0a7x09`, from `main` at `a6323e6`, 2026-12-10). Start here.**
+  Asked for on 2026-12-10: comments on a file or a line of a pull request's diff; and a
+  discussion (nothing built) of OneDrive meeting transcripts and Copilot notes into
+  Obsidian, a local CI script for the user's Ansible repository, and other additions.
+  - **Built:** `bitbucket_add_pull_request_comment` takes `path`, `line` and `side`
+    (`new`/`old`). `BitbucketClient.comment_anchor` finds the file in the pull request's
+    changes (by new or old path) and reads the JSON diff of that file for the line's type
+    and the commit pair; `add_comment` takes the anchor. Lines outside the diff are
+    refused with the ranges it shows; the message quotes the line, in dry run too.
+    Tasks can be anchored; replies cannot. `bitbucket_get_pull_request` comments now
+    carry `line`. See DESIGN.md, Bitbucket specifics. Smoke test: `BITBUCKET_PR_FILE`,
+    `BITBUCKET_PR_LINE`. 988 tests, coverage 100%.
+  - **Not yet seen live:** the JSON diff's shape (`diffs`, `fromHash`, `toHash`) is
+    from the 10.5 OpenAPI spec; check one real line comment (see "Confirm against the
+    real servers").
+  - **Proposed, waiting on the user's answers** (details under "Later"): OneDrive and
+    Teams transcripts, Copilot meeting notes into Obsidian, local CI that reports to
+    Bitbucket, batched (pending) reviews, and a short list of Jira, Confluence and
+    Bitbucket additions.
 - **Release workflow fix (branch `claude/release-dispatch-latest`, 2026-11-27).** The
   `v0.11.0` release never published: its macOS test job was never given a runner by
   GitHub and was cancelled after 15 minutes, so the publish job was skipped (not a bug
@@ -618,6 +638,7 @@ Last updated: 2026-11-27.
       identifiers
 - [x] Bitbucket writes: comment, reply or task on a pull request; approve, needs-work or
       withdraw a review; user slug from `applinks/whoami` or `user_slug` in the config
+- [x] Bitbucket file and line comments (and anchored tasks) on a pull request's diff
 - [x] Jira and Bitbucket together: `jira_get_issue_pull_requests` (Development panel plus
       commits that mention the key), Jira details in `bitbucket_get_pull_request_issues`
 - [x] Safety: `dry_run` on by default, MCP read/write annotations, 30-second repeat suppression
@@ -654,6 +675,10 @@ chance comes up and tick it here.
       request that has comments
 - [ ] ~~Bitbucket build results~~: cannot be checked here, no CI server reports builds
 - [ ] A moved or renamed file in `bitbucket_get_pull_request_changes`
+- [ ] A line comment: `call bitbucket_add_pull_request_comment ... path=<file> line=<n>`
+      (dry run first: check the quoted line), then sent; it should sit on that line in
+      the browser's diff. Also one with `side=old` on a removed line, and one on a moved
+      file.
 - [ ] `bitbucket_search_code`, once the server's search index stops returning 503
 - [ ] `call --field` colouring, viewed in a real terminal
 - [ ] The new Bitbucket reads, through `scripts/smoke-test.sh` (fill in the new placeholders):
@@ -1190,9 +1215,69 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   id), and list a board's sprints.
 - **Other custom Jira fields** (`customfield_*`), read and set through the same screen
   metadata.
-- **More Bitbucket writes:** comments on a file or line of the diff (needs the anchor's
-  path, line, line type and file type), resolving and reopening tasks, editing or deleting
-  the user's own comments.
+- **More Bitbucket writes:** resolving and reopening tasks, editing or deleting the user's
+  own comments. (File and line comments: done 2026-12-10.)
+- **Proposals from the 2026-12-10 discussion (nothing built; the user to choose).**
+  - **Batched review with pending comments.** Bitbucket 10.x takes `"state": "PENDING"`
+    on a comment (seen only by its author) and `PUT .../pull-requests/{id}/review`
+    (`RestPullRequestFinishReviewRequest`: comment text, participant status, last
+    reviewed commit) to publish them all at once; `DELETE .../review` discards them. An
+    agent could draft every inline comment as pending, the user reads them in the
+    browser, and publishes or discards. This makes agent code review safe to leave on.
+    Likely shape: `pending=true` on the comment tool, plus
+    `bitbucket_list_pending_review`, `bitbucket_submit_review` and
+    `bitbucket_discard_review`.
+  - **Missing Bitbucket basics:** `bitbucket_create_pull_request` (title and description
+    from the Jira issue, default reviewers from
+    `rest/default-reviewers/latest/.../reviewers`), and reading a file at a commit
+    (`.../raw/{path}?at=`, or `browse` for line numbers) so a review sees more than the
+    diff's context.
+  - **Local CI for the Ansible repository** (the user has no CI server). A runner in
+    this package (a `ci` CLI verb or its own entry point), so it reuses the stored token,
+    consent cookies and trust store: check out the pull request's latest commit into a
+    clean `git worktree`, run the steps the repository's config lists (pre-commit,
+    ansible-lint, pytest, maybe molecule), then report:
+    - build status: `POST /rest/api/latest/projects/{p}/repos/{r}/commits/{hash}/builds`
+      (`key`, `state`, `url` required; `name`, `description`, `duration`, `ref`,
+      `buildNumber`, `testResults` from pytest's JUnit XML). `INPROGRESS` at the start.
+      `url` is required: point it at the result comment;
+    - one pull-request comment with the summary, edited on later runs rather than
+      repeated;
+    - optionally a Code Insights report
+      (`PUT /rest/insights/latest/.../commits/{hash}/reports/{key}` with `result`
+      PASS/FAIL, up to 6 `data` items, and annotations with path, line, severity and
+      message), which shows lint findings on the diff's lines. Can be a required check.
+    Triggered by hand, by a `pre-push` hook, or by a launchd job that looks for open
+    pull requests whose latest commit has no build yet. Once it reports, `ci = false`
+    can come off and the build tools become useful. Open: which steps the repository
+    runs today; whether a failing build should block merging (required builds); one
+    machine or several.
+  - **OneDrive files and Teams transcripts** (Microsoft). The sign-in's client
+    (`9199bf20-…`) was seen holding a Graph token with Files scopes (not Mail or
+    Calendar; see the Microsoft Graph item below), so a Graph token from the same
+    refresh token with `https://dod-graph.microsoft.us/.default` is expected to work.
+    **Unchecked:** that redemption, the exact scopes, and where transcripts are. A
+    meeting's recording goes to the recorder's OneDrive `Recordings` folder, but a
+    transcript is normally held by Teams, not as a `.vtt` file; Graph's
+    `onlineMeetings/{id}/transcripts/{id}/content?$format=text/vtt` needs
+    `OnlineMeetingTranscript.Read.All`, which that token probably lacks, and may not be
+    in the DoD cloud. **First step: a probe script** (like `ms_graph_token_probe.py`):
+    mint the Graph token, print its scopes, list `/me/drive/recent` and the
+    `Recordings` folder, and try the transcript endpoints for one meeting. Then: a
+    `onedrive` product (search, recent files, download), a VTT reader that turns cues
+    into compact speaker turns (much smaller than the raw file), and attaching a
+    transcript to its Obsidian meeting note by the meeting's join link and time.
+  - **Copilot meeting notes into Obsidian.** If the notes are a `.docx` in OneDrive:
+    download through the same product, convert to Markdown locally, put them in the
+    meeting's note, and let the agent turn action items into tasks with
+    `obsidian_create_task`, linked to the meeting (a Goose recipe, "import meeting
+    notes"). If they are a Loop (`.loop`) file instead, Graph can convert Loop files to
+    HTML (`content?format=html`). **Open, for the user:** what the add-on is called, what
+    file it writes and where (send one sample's name and location); whether action
+    items owned by others become tasks too, or only the user's.
+  - **Smaller additions:** Jira attachments and remote links (attach a transcript, link
+    a Confluence page), Jira issues from meeting action items; Confluence page comments
+    (reading review feedback) and a meeting-notes page from a transcript.
 
 ## Open questions
 

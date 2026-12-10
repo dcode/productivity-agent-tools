@@ -39,6 +39,8 @@ fi
 : "${BITBUCKET_PROJECT:=<project-key>}"
 : "${BITBUCKET_REPO:=<repo-slug>}"
 : "${BITBUCKET_PR:=<pr-number>}"
+: "${BITBUCKET_PR_FILE:=<pr-file>}"
+: "${BITBUCKET_PR_LINE:=<pr-line>}"
 : "${BITBUCKET_SEARCH:=<search-text>}"
 : "${BITBUCKET_COMMIT:=<commit-hash>}"
 : "${BITBUCKET_DEPLOY_KEY:=<deployment-key>}"
@@ -332,6 +334,9 @@ if offers bitbucket_status; then
     "issue_key=$JIRA_ISSUE" branch_type=feature --dry-run
   check "bitbucket comment (dry run)" "${B_PR[@]}" -- \
     bitbucket_add_pull_request_comment "${pr_args[@]}" "text=smoke test, not sent" --dry-run
+  check "bitbucket line comment (dry run)" "${B_PR[@]}" "$BITBUCKET_PR_FILE" "$BITBUCKET_PR_LINE" -- \
+    bitbucket_add_pull_request_comment "${pr_args[@]}" "path=$BITBUCKET_PR_FILE" \
+    "line=$BITBUCKET_PR_LINE" "text=smoke test, not sent" --dry-run
   check "bitbucket review (dry run)" "${B_PR[@]}" -- \
     bitbucket_review_pull_request "${pr_args[@]}" review=approve --dry-run
   check "bitbucket code search" "$BITBUCKET_SEARCH" -- \
