@@ -1294,8 +1294,8 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
     can come off and the build tools become useful. Open: which steps the repository
     runs today; whether a failing build should block merging (required builds); one
     machine or several.
-  - **OneDrive files and Teams transcripts** (Microsoft; tabled by the user 2026-12-10). The sign-in's client
-    (`9199bf20-…`) was seen holding a Graph token with Files scopes (not Mail or
+  - **OneDrive files and Teams transcripts** (Microsoft; tabled by the user 2026-12-10).
+    The sign-in's client (`9199bf20-…`) was seen holding a Graph token with Files scopes (not Mail or
     Calendar; see the Microsoft Graph item below), so a Graph token from the same
     refresh token with `https://dod-graph.microsoft.us/.default` is expected to work.
     **Unchecked:** that redemption, the exact scopes, and where transcripts are. A
