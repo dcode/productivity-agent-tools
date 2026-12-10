@@ -19,6 +19,7 @@ from productivity_agent_tools.bitbucket.models import (
     BitbucketStatus,
     BranchWriteResult,
     BuildWriteResult,
+    CodeInsights,
     CodeSearchResult,
     CommitBuilds,
     DefaultProject,
@@ -455,6 +456,39 @@ def register_bitbucket_tools(
                 max_results: Maximum builds to return (default from config, at most 100).
             """
             return await bitbucket.get_commit_builds(commit_id, max_results)
+
+        @server.tool(annotations=READ)
+        @anticipated
+        async def bitbucket_get_code_insights(
+            repository: str,
+            commit_id: str | None = None,
+            pull_request_id: int | None = None,
+            key: str | None = None,
+            max_findings: int = 100,
+            project: str | None = None,
+        ) -> CodeInsights:
+            """Read the Code Insights reports on a commit (linters, scanners) and their findings.
+
+            Each report has a pass/fail result; each finding has a file, line,
+            severity and message, most severe first. Use it to see why a
+            pull request's checks failed and which lines to fix. Give commit_id
+            (the full hash) or pull_request_id (its latest commit).
+
+            Args:
+                repository: Repository slug, such as my-service.
+                commit_id: Full commit hash.
+                pull_request_id: Pull request whose latest commit to read, instead.
+                key: Only this report, such as local-ci; leave out for all.
+                max_findings: Most findings to return (default 100, at most 1000).
+                project: Project key; leave out to use the default project.
+            """
+            project_key, slug, commit, _ref, _page = await commit_target(
+                project, repository, commit_id, pull_request_id
+            )
+            wanted = reports.report_key(key) if key is not None and key.strip() else None
+            return await bitbucket.get_code_insights(
+                project_key, slug, commit, wanted, max_findings
+            )
 
         @server.tool(annotations=READ)
         @anticipated

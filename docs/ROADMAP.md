@@ -24,8 +24,10 @@ Last updated: 2026-12-10.
       or thread) and `bitbucket_delete_pull_request_comment`; the `DESTRUCTIVE_WRITE`
       annotation.
     - `bitbucket_report_build` (build status on a commit or a PR's latest commit) and
-      `bitbucket_report_code_insights` (report plus annotations on diff lines); both
-      usable from `call --no-dry-run` in a script, both on even with `ci = false`.
+      `bitbucket_report_code_insights` (report plus annotations on diff lines), and
+      `bitbucket_get_code_insights` to read them back (hidden by `ci = false`); both
+      reporting tools
+      are usable from `call --no-dry-run` in a script and stay on with `ci = false`.
       Limits checked in `bitbucket/reports.py`.
     - `bitbucket_create_pull_request` (target from the branching model, title from the
       Jira issue, default reviewers added) and `bitbucket_get_file` (numbered lines at
@@ -1251,8 +1253,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   id), and list a board's sprints.
 - **Other custom Jira fields** (`customfield_*`), read and set through the same screen
   metadata.
-- **More Bitbucket:** reading Code Insights reports on a pull request (`GET
-  .../commits/{hash}/reports` and annotations) next to its builds; applying a
+- **More Bitbucket:** applying a
   comment's ```suggestion (`POST .../comments/{id}/apply-suggestion`); merging a pull
   request behind `dry_run`. (Done 2026-12-10: file and line comments, drafts, edit,
   resolve and delete, builds, Code Insights, create pull request, read a file.)

@@ -22,6 +22,7 @@ from productivity_agent_tools.bitbucket.models import (
     BuildStatus,
     ChangedFile,
     CodeHit,
+    CodeInsights,
     CodeLine,
     CodeSearchResult,
     Commit,
@@ -30,6 +31,9 @@ from productivity_agent_tools.bitbucket.models import (
     Deployment,
     DeploymentEnvironment,
     FileContent,
+    InsightFinding,
+    InsightReport,
+    InsightReportField,
     IssueCommit,
     LinkedIssue,
     MergeStatus,
@@ -693,6 +697,83 @@ class BitbucketClient:
             return outcome, None
         added = await self._core.write("POST", f"{base}/annotations", {"annotations": annotations})
         return outcome, added
+
+    async def get_code_insights(
+        self,
+        project: str,
+        repository: str,
+        commit: str,
+        report_key: str | None = None,
+        max_findings: int = MAX_RESULTS_LIMIT,
+    ) -> CodeInsights:
+        """Read the Code Insights reports on a commit, and their findings.
+
+        Args:
+            project: Project key.
+            repository: Repository slug.
+            commit: Full commit hash.
+            report_key: Only this report and its findings, or None for all.
+            max_findings: Most findings to return, most severe first (1 to 1,000).
+
+        Returns:
+            The reports and findings.
+
+        Raises:
+            AgentToolsError: If the server has no Code Insights or a request fails.
+        """
+        key, slug = self._repo(project, repository)
+        base = f"{self._insights}/projects/{key}/repos/{slug}/commits/{commit}"
+        try:
+            reports, _ = await self._page(f"{base}/reports", {"limit": 100}, "insight reports")
+            params: dict[str, str | int] = {"key": report_key} if report_key else {}
+            found = await self._core.get(f"{base}/annotations", params=params or None)
+        except NotFoundError as exc:
+            raise AgentToolsError(
+                f"Bitbucket found no commit {commit} in {key}/{slug}, or has no Code Insights "
+                "(added in 5.15)."
+            ) from exc
+        if report_key:
+            reports = [r for r in reports if text(r, "key") == report_key]
+        shown = [
+            InsightReport(
+                key=text(item, "key") or "",
+                title=text(item, "title"),
+                result=text(item, "result"),
+                reporter=text(item, "reporter"),
+                details=text(item, "details"),
+                link=text(item, "link"),
+                created=_timestamp(item, "createdDate"),
+                data=[
+                    InsightReportField(title=text(field, "title") or "", value=field.get("value"))
+                    for field in objects(item.get("data"))
+                ],
+            )
+            for item in reports
+        ]
+        order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+        findings = sorted(
+            (
+                InsightFinding(
+                    report_key=text(item, "reportKey"),
+                    severity=text(item, "severity"),
+                    type=text(item, "type"),
+                    path=text(item, "path"),
+                    line=number(item, "line"),
+                    message=text(item, "message") or "",
+                    link=text(item, "link"),
+                )
+                for item in objects(value(found, "annotations"))
+            ),
+            key=lambda f: (order.get(f.severity or "", 3), f.path or "", f.line or 0),
+        )
+        cap = max(1, min(max_findings, 1000))
+        return CodeInsights(
+            commit=commit,
+            reports=shown,
+            findings_total=len(findings),
+            findings=findings[:cap],
+            truncated=len(findings) > cap,
+        )
 
     async def user_slug(self, required: bool = True) -> str | None:
         """Find the signed-in user's slug, asking Bitbucket once per server run.

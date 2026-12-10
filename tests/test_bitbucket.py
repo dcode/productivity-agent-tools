@@ -162,6 +162,26 @@ FILE_DIFF: dict[str, Any] = {
 }
 
 FULL = "0123456789abcdef0123456789abcdef01234567"
+INSIGHT_REPORTS: list[dict[str, Any]] = [
+    {
+        "key": "local-ci",
+        "title": "pre-commit",
+        "result": "FAIL",
+        "reporter": "local-ci",
+        "createdDate": 1794300000000,
+        "data": [
+            {"title": "Findings", "type": "NUMBER", "value": 3},
+            {"title": "Log", "type": "LINK", "value": {"linktext": "log", "href": "https://x"}},
+        ],
+    },
+    {"key": "scanner", "title": "Scan", "result": "PASS"},
+]
+INSIGHT_FINDINGS: list[dict[str, Any]] = [
+    {"reportKey": "local-ci", "severity": "LOW", "path": "b.yml", "line": 3, "message": "long"},
+    {"reportKey": "local-ci", "severity": "HIGH", "path": "a.yml", "line": 9, "message": "FQCN"},
+    {"reportKey": "scanner", "severity": "ODD", "message": "commit-wide"},
+    {"reportKey": "local-ci", "severity": "HIGH", "path": "a.yml", "line": 2, "type": "BUG"},
+]
 PENDING_THREADS: list[dict[str, Any]] = [
     {
         "id": 20,
@@ -483,6 +503,10 @@ class FakeBitbucket:
         if path == f"{API}/projects/OPS/repos/uploader/commits/{FULL}/builds":
             return httpx.Response(204)
         insights = f"/bitbucket/rest/insights/latest/projects/OPS/repos/uploader/commits/{FULL}"
+        if path == f"{insights}/reports" and self.insights:
+            return httpx.Response(200, json={"values": INSIGHT_REPORTS, "isLastPage": True})
+        if path == f"{insights}/annotations" and self.insights:
+            return httpx.Response(200, json={"annotations": INSIGHT_FINDINGS})
         if path.startswith(f"{insights}/reports/") and self.insights:
             if path.endswith("/annotations"):
                 return httpx.Response(204)
@@ -744,6 +768,7 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
         "bitbucket_create_pull_request",
         "bitbucket_delete_pull_request_comment",
         "bitbucket_discard_review",
+        "bitbucket_get_code_insights",
         "bitbucket_get_commit_builds",
         "bitbucket_get_deployment",
         "bitbucket_get_file",
@@ -2688,3 +2713,63 @@ async def test_a_folder_with_nothing_readable_says_so(
     bitbucket.files["roles"] = httpx.Response(200, json={"children": {}})
     with pytest.raises(AgentToolsError, match="It holds: nothing"):
         await _live(make_api, default_project="OPS").get_file("uploader", "roles")
+
+
+async def test_code_insights_read_reports_and_findings_most_severe_first(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    _head(bitbucket)
+    server = build_server(_settings(default_project="OPS"), {"bitbucket": Connected(make_api())})
+    read = _structured(
+        await server.call_tool(
+            "bitbucket_get_code_insights",
+            {"repository": "uploader", "pull_request_id": 42, "max_findings": 3},
+        )
+    )
+    assert read["commit"] == FULL
+    assert [(r["key"], r["result"]) for r in read["reports"]] == [
+        ("local-ci", "FAIL"),
+        ("scanner", "PASS"),
+    ]
+    assert read["reports"][0]["created"] == "2026-11-10T08:40:00+00:00"
+    assert read["reports"][0]["data"][1]["value"] == {"linktext": "log", "href": "https://x"}
+    assert [(f["path"], f["line"], f["severity"]) for f in read["findings"]] == [
+        ("a.yml", 2, "HIGH"),
+        ("a.yml", 9, "HIGH"),
+        ("b.yml", 3, "LOW"),
+    ]
+    assert (read["findings_total"], read["truncated"]) == (4, True)
+    assert read["findings"][0]["message"] == ""
+
+    client = _live(make_api)
+    one = await client.get_code_insights("OPS", "uploader", FULL, "scanner")
+    assert [r.key for r in one.reports] == ["scanner"]
+    assert bitbucket.requests[-1].url.params["key"] == "scanner"
+    assert one.findings[-1].message == "commit-wide"
+    assert "key" not in (await _structured_params(bitbucket, client))
+
+    bitbucket.insights = False
+    with pytest.raises(AgentToolsError, match="no Code Insights"):
+        await client.get_code_insights("OPS", "uploader", FULL)
+
+
+async def _structured_params(bitbucket: FakeBitbucket, client: BitbucketClient) -> dict[str, str]:
+    await client.get_code_insights("OPS", "uploader", FULL, max_findings=0)
+    return dict(bitbucket.requests[-1].url.params)
+
+
+async def test_code_insights_tool_takes_a_report_key(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    server = build_server(_settings(default_project="OPS"), {"bitbucket": Connected(make_api())})
+    arguments = {"repository": "uploader", "commit_id": FULL}
+    keyed = _structured(
+        await server.call_tool("bitbucket_get_code_insights", {**arguments, "key": " scanner "})
+    )
+    assert [r["key"] for r in keyed["reports"]] == ["scanner"]
+    blank = _structured(
+        await server.call_tool("bitbucket_get_code_insights", {**arguments, "key": " "})
+    )
+    assert len(blank["reports"]) == 2
+    with pytest.raises(ToolError, match="not a usable key"):
+        await server.call_tool("bitbucket_get_code_insights", {**arguments, "key": "a/b"})

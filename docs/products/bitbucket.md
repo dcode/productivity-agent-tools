@@ -45,6 +45,7 @@ writes, and store it with `set-token bitbucket`.
 | `bitbucket_list_pull_request_tasks` | read | Open or resolved tasks on a pull request |
 | `bitbucket_get_pull_request_issues` | read | Jira issues linked to a pull request, with summary, status and assignee when Jira is configured |
 | `bitbucket_get_commit_builds` | read | CI build results for any commit, with totals and test counts |
+| `bitbucket_get_code_insights` | read | Code Insights reports on a commit or pull request (pass/fail) and their findings by file and line, most severe first |
 | `bitbucket_list_required_builds` | read | Builds that must pass before a repository's pull requests can merge |
 | `bitbucket_get_deployment` | read | One deployment's state, by key, environment and run number |
 | `bitbucket_get_file` | read | Lines of a file, numbered, at any branch, tag or commit |
@@ -119,7 +120,7 @@ It accepts Bitbucket's
 searches every project unless you name one, and only covers default branches.
 
 If no CI or CD server reports builds or deployments to your Bitbucket, set
-`ci = false`. The three build and deployment tools are then not offered, so the
+`ci = false`. The four build, report and deployment tools are then not offered, so the
 agent does not try them, and reading a pull request skips the build lookup. The
 two reporting tools stay on either way; once you report builds yourself (see
 below), take `ci = false` out so the agent can read them.

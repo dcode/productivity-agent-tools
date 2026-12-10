@@ -1,6 +1,6 @@
 """Typed results returned by the Bitbucket tools."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from productivity_agent_tools.writes import WriteReport
 
@@ -561,3 +561,45 @@ class FileContent(BaseModel):
     last_line: int = Field(description="Number of the last line returned (0 if none).")
     more_available: bool = Field(description="True if the file goes on past the last line.")
     content: str = Field(description="The lines, each as its number, a tab and its text.")
+
+
+class InsightReportField(BaseModel):
+    """One labelled value on a Code Insights report."""
+
+    title: str = Field(description="Label.")
+    value: JsonValue = Field(default=None, description="Value; a link is {linktext, href}.")
+
+
+class InsightReport(BaseModel):
+    """A Code Insights report on a commit, such as a linter's or a scanner's."""
+
+    key: str = Field(description="Report key.")
+    title: str | None = Field(default=None, description="Report name.")
+    result: str | None = Field(default=None, description="PASS, FAIL, or none.")
+    reporter: str | None = Field(default=None, description="Tool that made it.")
+    details: str | None = Field(default=None, description="What it checked.")
+    link: str | None = Field(default=None, description="Web page with the full results.")
+    created: str | None = Field(default=None, description="When it was made (ISO 8601).")
+    data: list[InsightReportField] = Field(default_factory=list, description="Shown values.")
+
+
+class InsightFinding(BaseModel):
+    """One annotation of a Code Insights report: a finding on a file and line."""
+
+    report_key: str | None = Field(default=None, description="Report it belongs to.")
+    severity: str | None = Field(default=None, description="HIGH, MEDIUM or LOW.")
+    type: str | None = Field(default=None, description="BUG, CODE_SMELL or VULNERABILITY.")
+    path: str | None = Field(default=None, description="File; none for the commit as a whole.")
+    line: int | None = Field(default=None, description="Line; none or 0 for the whole file.")
+    message: str = Field(description="The finding.")
+    link: str | None = Field(default=None, description="Web page about it.")
+
+
+class CodeInsights(BaseModel):
+    """The Code Insights reports on a commit and their findings."""
+
+    commit: str = Field(description="Commit the reports are on.")
+    reports: list[InsightReport] = Field(description="Reports, one per key.")
+    findings_total: int = Field(description="Findings Bitbucket gave, before the cap.")
+    findings: list[InsightFinding] = Field(description="Findings, most severe first.")
+    truncated: bool = Field(description="True if findings were left out over max_findings.")

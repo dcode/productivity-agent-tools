@@ -601,6 +601,9 @@ keeps writes behind a dry-run switch that is on by default.
   and the result says how many. All values are checked against the spec's limits in
   `bitbucket/reports.py` before anything is sent. Both tools stay on with `ci = false`,
   which only hides the build reads; both work from `call --no-dry-run` for a script.
+- `bitbucket_get_code_insights` reads `GET .../commits/{hash}/reports` and
+  `.../annotations` (with `key` to filter), sorts findings high to low, then by file and
+  line, and caps them (default 100). It is a build read, so `ci = false` hides it.
 - `bitbucket_create_pull_request` (2026-12-10, not yet seen live) posts `fromRef`/`toRef`
   (`id` and repository) to `.../pull-requests`, same repository only. Bitbucket adds
   default reviewers only in its own dialog, so the tool reads the repository's id and
