@@ -7,6 +7,7 @@ check and describe the change, still happen.
 
 from mcp.server.mcpserver import MCPServer
 
+from productivity_agent_tools.bitbucket import reports
 from productivity_agent_tools.bitbucket.branches import BranchType, issue_key_of
 from productivity_agent_tools.bitbucket.client import (
     DEFAULT_DIFF_CHARS,
@@ -16,10 +17,14 @@ from productivity_agent_tools.bitbucket.client import (
 from productivity_agent_tools.bitbucket.models import (
     BitbucketStatus,
     BranchWriteResult,
+    BuildWriteResult,
     CodeSearchResult,
     CommitBuilds,
     DefaultProject,
     Deployment,
+    InsightAnnotation,
+    InsightData,
+    InsightsWriteResult,
     MergeStatus,
     PendingReview,
     ProjectList,
@@ -74,6 +79,40 @@ def register_bitbucket_tools(
     """
     guard = repeats if repeats is not None else RepeatGuard[PullRequestWriteResult]()
     branch_guard = RepeatGuard[BranchWriteResult]()
+    build_guard = RepeatGuard[BuildWriteResult]()
+    insights_guard = RepeatGuard[InsightsWriteResult]()
+
+    async def commit_target(
+        project: str | None,
+        repository: str,
+        commit_id: str | None,
+        pull_request_id: int | None,
+    ) -> tuple[str, str, str, str | None, str]:
+        """Resolve what a build or report is about: a commit, or a pull request's latest one.
+
+        Args:
+            project: Project key, or None for the default.
+            repository: Repository slug.
+            commit_id: A full commit hash, or None.
+            pull_request_id: A pull request number, or None.
+
+        Returns:
+            Project key, repository slug, commit hash, the source branch's ref (for a
+            pull request), and the page to link to.
+
+        Raises:
+            AgentToolsError: Unless exactly one of commit_id and pull_request_id is given.
+        """
+        if (commit_id is None) == (pull_request_id is None):
+            raise AgentToolsError("Give either commit_id or pull_request_id (one of them).")
+        if pull_request_id is not None:
+            key, slug, number = bitbucket.pull_request_ref(project, repository, pull_request_id)
+            commit, ref = await bitbucket.pull_request_head(slug, number, key)
+            return key, slug, commit, ref, bitbucket.pull_request_url(key, slug, number)
+        key, slug = bitbucket.repository_ref(project, repository)
+        commit = reports.full_commit(commit_id or "")
+        return key, slug, commit, None, bitbucket.commit_url(key, slug, commit)
+
     tracker = context.peer(IssueTracker)
 
     @server.tool(annotations=READ)
@@ -927,3 +966,208 @@ def register_bitbucket_tools(
             )
 
         return await once(guard, ("discard_review", key, slug, number), send)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    @anticipated
+    async def bitbucket_report_build(
+        repository: str,
+        state: str,
+        commit_id: str | None = None,
+        pull_request_id: int | None = None,
+        key: str = "local-ci",
+        name: str | None = None,
+        url: str | None = None,
+        description: str | None = None,
+        duration_seconds: float | None = None,
+        build_number: str | None = None,
+        ref: str | None = None,
+        tests_passed: int | None = None,
+        tests_failed: int | None = None,
+        tests_skipped: int | None = None,
+        project: str | None = None,
+    ) -> BuildWriteResult:
+        """Report a build's result on a commit, as a CI server would. Visible to the team.
+
+        The status shows on the commit and on every pull request whose latest
+        commit it is, and counts toward required builds. Give commit_id (the
+        full 40-character hash) or pull_request_id (its latest commit is
+        used, with its branch as ref). Report state=inprogress when a run
+        starts, then the result with the same key: a status with the same key
+        replaces the earlier one. url should point at the results, such as the
+        pull-request comment that holds them; it defaults to the pull request
+        or commit page.
+
+        In dry-run mode nothing is sent and the result shows the request that
+        would have been made.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            state: successful, failed, inprogress, cancelled or unknown.
+            commit_id: Full hash of the commit that was built.
+            pull_request_id: Pull request whose latest commit was built, instead of commit_id.
+            key: The build's key (default local-ci); keep it the same across runs.
+            name: Name shown for the build, such as "pre-commit and pytest".
+            url: Web address of the results.
+            description: One line about the run, such as "2 hooks failed".
+            duration_seconds: How long the run took.
+            build_number: The run's number.
+            ref: Branch it ran on (refs/heads/... or a branch name).
+            tests_passed: Tests that passed.
+            tests_failed: Tests that failed.
+            tests_skipped: Tests that were skipped.
+            project: Project key; leave out to use the default project.
+        """
+        bitbucket_state = reports.build_state(state)
+        project_key, slug, commit, head_ref, page = await commit_target(
+            project, repository, commit_id, pull_request_id
+        )
+        build_url = url.strip() if url is not None and url.strip() else page
+        payload = reports.build_payload(
+            key=key,
+            state=bitbucket_state,
+            url=build_url,
+            name=name,
+            description=description,
+            duration_seconds=duration_seconds,
+            build_number=build_number,
+            ref=reports.build_ref(ref) or head_ref,
+            tests=(tests_passed, tests_failed, tests_skipped),
+        )
+
+        async def send() -> BuildWriteResult:
+            outcome = await bitbucket.report_build(project_key, slug, commit, payload)
+            counts = [
+                f"{count} {word}"
+                for count, word in (
+                    (tests_passed, "passed"),
+                    (tests_failed, "failed"),
+                    (tests_skipped, "skipped"),
+                )
+                if count is not None
+            ]
+            tests = f" (tests: {', '.join(counts)})" if counts else ""
+            return BuildWriteResult.model_validate(
+                {
+                    **report(
+                        "report_build",
+                        "Bitbucket",
+                        outcome,
+                        f"Build {payload['key']} reported as {bitbucket_state} on "
+                        f"{project_key}/{slug} commit {commit[:12]}{tests}.",
+                    ),
+                    "project": project_key,
+                    "repository": slug,
+                    "commit": commit,
+                    "key": payload["key"],
+                    "state": bitbucket_state,
+                    "build_url": payload["url"],
+                }
+            )
+
+        signature = ("report_build", project_key, slug, commit, repr(sorted(payload.items())))
+        return await once(build_guard, signature, send)
+
+    @server.tool(annotations=IDEMPOTENT_WRITE)
+    @anticipated
+    async def bitbucket_report_code_insights(
+        repository: str,
+        title: str,
+        commit_id: str | None = None,
+        pull_request_id: int | None = None,
+        key: str = "local-ci",
+        result: str | None = None,
+        details: str | None = None,
+        reporter: str | None = None,
+        link: str | None = None,
+        data: list[InsightData] | None = None,
+        annotations: list[InsightAnnotation] | None = None,
+        project: str | None = None,
+    ) -> InsightsWriteResult:
+        """Report a Code Insights report on a commit: a pass/fail summary and findings on lines.
+
+        Visible to the team. For linters and checks: each annotation (file,
+        line, message, severity) shows on its line in a pull request's diff,
+        but only on lines the pull request changes; one without a path shows
+        in the report's overview. The report shows on the pull requests whose
+        latest commit it is, and can be made a required check. Give commit_id
+        (the full hash) or pull_request_id (its latest commit). A report with
+        the same key replaces the earlier one and its annotations, so re-runs
+        do not pile up. Up to six data fields (such as counts) show on the
+        report; at most 1,000 annotations are kept, most severe first.
+
+        In dry-run mode nothing is sent and the result shows the report's
+        request; the delete before it and the annotations after it are counted
+        in the message.
+
+        Args:
+            repository: Repository slug, such as my-service.
+            title: Report name, such as "pre-commit".
+            commit_id: Full hash of the commit that was checked.
+            pull_request_id: Pull request whose latest commit was checked, instead.
+            key: The report's key (default local-ci); keep it the same across runs.
+            result: pass or fail; leave out for a report without a verdict.
+            details: What was checked, a few lines at most.
+            reporter: The tool that made it, such as "local-ci".
+            link: Web address of the full results.
+            data: Up to six labelled values, such as {"title": "Findings", "value": 3}.
+            annotations: Findings: message, severity (high/medium/low), path, line, type, link.
+            project: Project key; leave out to use the default project.
+        """
+        report_key = reports.report_key(key)
+        body = reports.report_payload(
+            title=title,
+            result=reports.insight_result(result),
+            details=details,
+            reporter=reporter,
+            link=link,
+            data=data or [],
+        )
+        notes, left_out = reports.annotations_payload(annotations or [])
+        project_key, slug, commit, _ref, _page = await commit_target(
+            project, repository, commit_id, pull_request_id
+        )
+
+        async def send() -> InsightsWriteResult:
+            outcome, _added = await bitbucket.report_insights(
+                project_key, slug, commit, report_key, body, notes
+            )
+            verdict = body.get("result")
+            said = f" ({verdict})" if isinstance(verdict, str) else ""
+            dropped = f", {left_out} left out over the cap of 1,000" if left_out else ""
+            fields = report(
+                "report_code_insights",
+                "Bitbucket",
+                outcome,
+                f"Report {report_key}{said} replaced on {project_key}/{slug} commit "
+                f"{commit[:12]} with {len(notes)} annotation{'' if len(notes) == 1 else 's'}"
+                f"{dropped}.",
+            )
+            if not outcome.sent:
+                fields["message"] = (
+                    f"{fields['message']} The report with this key would be deleted first, and "
+                    f"{len(notes)} annotation{'' if len(notes) == 1 else 's'} added after it"
+                    f"{dropped}."
+                )
+            return InsightsWriteResult.model_validate(
+                {
+                    **fields,
+                    "project": project_key,
+                    "repository": slug,
+                    "commit": commit,
+                    "key": report_key,
+                    "result": verdict if isinstance(verdict, str) else None,
+                    "annotations": len(notes),
+                    "annotations_left_out": left_out,
+                }
+            )
+
+        signature = (
+            "report_insights",
+            project_key,
+            slug,
+            commit,
+            report_key,
+            repr(body),
+            repr(notes),
+        )
+        return await once(insights_guard, signature, send)

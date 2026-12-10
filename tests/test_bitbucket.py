@@ -161,6 +161,7 @@ FILE_DIFF: dict[str, Any] = {
     "truncated": False,
 }
 
+FULL = "0123456789abcdef0123456789abcdef01234567"
 PENDING_THREADS: list[dict[str, Any]] = [
     {
         "id": 20,
@@ -380,6 +381,11 @@ class FakeBitbucket:
         self.pending: httpx.Response = httpx.Response(
             200, json={"values": PENDING_THREADS, "isLastPage": True}
         )
+        self.pull: dict[str, Any] = PULL
+        self.old_report: httpx.Response = httpx.Response(
+            404, json={"errors": [{"message": "No report"}]}
+        )
+        self.insights: bool = True
         self.file_diffs: dict[str, httpx.Response] = {
             "src/upload.py": httpx.Response(200, json=FILE_DIFF)
         }
@@ -430,7 +436,16 @@ class FakeBitbucket:
             return httpx.Response(200, json={"values": [PULL], "isLastPage": True})
         base = f"{API}/projects/OPS/repos/uploader/pull-requests/42"
         if path == base:
-            return httpx.Response(200, json=PULL)
+            return httpx.Response(200, json=self.pull)
+        if path == f"{API}/projects/OPS/repos/uploader/commits/{FULL}/builds":
+            return httpx.Response(204)
+        insights = f"/bitbucket/rest/insights/latest/projects/OPS/repos/uploader/commits/{FULL}"
+        if path.startswith(f"{insights}/reports/") and self.insights:
+            if path.endswith("/annotations"):
+                return httpx.Response(204)
+            if request.method == "DELETE":
+                return self.old_report
+            return httpx.Response(200, json=json.loads(request.content))
         if path == f"{base}/commits":
             return httpx.Response(200, json={"values": COMMITS, "isLastPage": True})
         if path == f"{base}/changes":
@@ -701,6 +716,8 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
         "bitbucket_list_repositories",
         "bitbucket_list_repository_pull_requests",
         "bitbucket_list_required_builds",
+        "bitbucket_report_build",
+        "bitbucket_report_code_insights",
         "bitbucket_review_pull_request",
         "bitbucket_search_code",
         "bitbucket_set_default_project",
@@ -718,6 +735,8 @@ async def test_tools_are_registered_only_when_bitbucket_is_connected(
         "bitbucket_create_branch",
         "bitbucket_delete_pull_request_comment",
         "bitbucket_discard_review",
+        "bitbucket_report_build",
+        "bitbucket_report_code_insights",
         "bitbucket_review_pull_request",
         "bitbucket_set_default_project",
         "bitbucket_submit_review",
@@ -2190,3 +2209,216 @@ async def test_review_and_comment_tools_report_what_they_did(
     again = await call("bitbucket_discard_review")
     assert (again["repeat_suppressed"], again["draft_comments"]) == (True, 1)
     assert len([r for r in bitbucket.requests if r.url.path.endswith("/review")]) == 7
+
+
+def _head(bitbucket: FakeBitbucket) -> None:
+    bitbucket.pull = {
+        **PULL,
+        "fromRef": {"id": "refs/heads/feature/retry", "latestCommit": FULL},
+    }
+
+
+async def test_build_tool_reports_on_a_pull_requests_latest_commit(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    _head(bitbucket)
+    live = build_server(
+        _settings(default_project="OPS", ci=False),
+        {"bitbucket": Connected(make_api(dry_run=False))},
+    )
+    arguments = {
+        "repository": "uploader",
+        "pull_request_id": 42,
+        "state": "Failed",
+        "name": "pre-commit and pytest",
+        "description": "2 hooks failed",
+        "duration_seconds": 83.4,
+        "build_number": "7",
+        "tests_passed": 40,
+        "tests_failed": 2,
+    }
+    result = _structured(await live.call_tool("bitbucket_report_build", arguments))
+    (request,) = _writes(bitbucket)
+    assert request.url.path == f"{API}/projects/OPS/repos/uploader/commits/{FULL}/builds"
+    assert json.loads(request.content) == {
+        "key": "local-ci",
+        "state": "FAILED",
+        "url": "https://host.example/bitbucket/projects/OPS/repos/uploader/pull-requests/42/overview",
+        "name": "pre-commit and pytest",
+        "description": "2 hooks failed",
+        "duration": 83400,
+        "buildNumber": "7",
+        "ref": "refs/heads/feature/retry",
+        "testResults": {"successful": 40, "failed": 2, "skipped": 0},
+    }
+    assert result["message"] == (
+        "Build local-ci reported as FAILED on OPS/uploader commit 0123456789ab "
+        "(tests: 40 passed, 2 failed)."
+    )
+    assert (result["commit"], result["state"], result["key"]) == (FULL, "FAILED", "local-ci")
+    again = _structured(await live.call_tool("bitbucket_report_build", arguments))
+    assert again["repeat_suppressed"] is True
+
+
+async def test_build_tool_reports_on_a_commit_with_its_own_url_and_ref(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    dry = build_server(_settings(default_project="OPS"), {"bitbucket": Connected(make_api())})
+    result = _structured(
+        await dry.call_tool(
+            "bitbucket_report_build",
+            {
+                "repository": "uploader",
+                "commit_id": FULL.upper(),
+                "state": "in progress",
+                "url": " https://host.example/pr/42?commentId=76 ",
+                "ref": "main",
+                "key": "nightly",
+            },
+        )
+    )
+    assert result["sent"] is False
+    assert result["request"]["body"] == {
+        "key": "nightly",
+        "state": "INPROGRESS",
+        "url": "https://host.example/pr/42?commentId=76",
+        "ref": "refs/heads/main",
+    }
+    bare = _structured(
+        await dry.call_tool(
+            "bitbucket_report_build",
+            {"repository": "uploader", "commit_id": FULL, "state": "passed"},
+        )
+    )
+    assert bare["build_url"].endswith(f"/projects/OPS/repos/uploader/commits/{FULL}")
+    assert bare["message"].startswith("DRY RUN")
+    assert bitbucket.requests == []
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        ({"state": "ok", "commit_id": FULL}, "'ok' is not a build state"),
+        ({"state": "failed"}, "Give either commit_id or pull_request_id"),
+        (
+            {"state": "failed", "commit_id": FULL, "pull_request_id": 42},
+            "Give either commit_id or pull_request_id",
+        ),
+        ({"state": "failed", "commit_id": "abc123"}, "not a full commit hash"),
+        ({"state": "failed", "commit_id": FULL, "key": "a b"}, "not a usable key"),
+        ({"state": "failed", "commit_id": FULL, "url": "ftp://x"}, "http or https address"),
+        ({"state": "failed", "commit_id": FULL, "tests_failed": -1}, "must not be negative"),
+        ({"state": "failed", "commit_id": FULL, "duration_seconds": -1}, "must not be negative"),
+        ({"state": "failed", "commit_id": FULL, "name": "n" * 256}, "Bitbucket takes 255"),
+    ],
+)
+async def test_bad_build_reports_send_nothing(
+    bitbucket: FakeBitbucket,
+    make_api: Callable[..., AtlassianClient],
+    arguments: dict[str, Any],
+    message: str,
+) -> None:
+    live = build_server(
+        _settings(default_project="OPS"), {"bitbucket": Connected(make_api(dry_run=False))}
+    )
+    with pytest.raises(ToolError, match=message):
+        await live.call_tool("bitbucket_report_build", {"repository": "uploader", **arguments})
+    assert _writes(bitbucket) == []
+
+
+async def test_build_and_report_on_an_unknown_commit_or_old_server_are_explained(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    client = _live(make_api)
+    other = "f" * 40
+    with pytest.raises(AgentToolsError, match=r"older than 7\.14"):
+        await client.report_build("OPS", "uploader", other, {"key": "k"})
+    bitbucket.insights = False
+    with pytest.raises(AgentToolsError, match=r"no Code Insights \(added in 5.15\)"):
+        await client.report_insights("OPS", "uploader", FULL, "k", {"title": "t"}, [])
+    bitbucket.pull = {**PULL, "fromRef": {}}
+    with pytest.raises(AgentToolsError, match="did not give the pull request's latest commit"):
+        await client.pull_request_head("uploader", 42, "OPS")
+
+
+async def test_code_insights_replace_the_report_then_add_annotations(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    _head(bitbucket)
+    live = build_server(
+        _settings(default_project="OPS"), {"bitbucket": Connected(make_api(dry_run=False))}
+    )
+    arguments = {
+        "repository": "uploader",
+        "pull_request_id": 42,
+        "title": "pre-commit",
+        "key": "local-ci.lint",
+        "result": "Failed",
+        "details": "ruff, ansible-lint",
+        "reporter": "local-ci",
+        "link": "https://host.example/results",
+        "data": [{"title": "Findings", "value": 3}, {"title": "Clean", "value": False}],
+        "annotations": [
+            {"message": "Line too long", "severity": "low", "path": "/roles/a.yml", "line": 4},
+            {"message": "  Use FQCN\n for module ", "severity": "High", "type": "code smell"},
+        ],
+    }
+    result = _structured(await live.call_tool("bitbucket_report_code_insights", arguments))
+    delete, put, post = [r for r in bitbucket.requests if "/insights/" in r.url.path]
+    report_path = (
+        f"/bitbucket/rest/insights/latest/projects/OPS/repos/uploader/commits/{FULL}"
+        "/reports/local-ci.lint"
+    )
+    assert [(r.method, r.url.path) for r in (delete, put, post)] == [
+        ("DELETE", report_path),
+        ("PUT", report_path),
+        ("POST", f"{report_path}/annotations"),
+    ]
+    assert json.loads(put.content) == {
+        "title": "pre-commit",
+        "data": [
+            {"title": "Findings", "type": "NUMBER", "value": 3},
+            {"title": "Clean", "type": "BOOLEAN", "value": False},
+        ],
+        "result": "FAIL",
+        "details": "ruff, ansible-lint",
+        "reporter": "local-ci",
+        "link": "https://host.example/results",
+    }
+    assert json.loads(post.content) == {
+        "annotations": [
+            {"message": "Use FQCN for module", "severity": "HIGH", "type": "CODE_SMELL"},
+            {"message": "Line too long", "severity": "LOW", "path": "roles/a.yml", "line": 4},
+        ]
+    }
+    assert result["message"] == (
+        "Report local-ci.lint (FAIL) replaced on OPS/uploader commit 0123456789ab with 2 "
+        "annotations."
+    )
+    assert (result["result"], result["annotations"]) == ("FAIL", 2)
+
+
+async def test_code_insights_without_annotations_or_verdict_and_in_dry_run(
+    bitbucket: FakeBitbucket, make_api: Callable[..., AtlassianClient]
+) -> None:
+    bitbucket.old_report = httpx.Response(204)
+    live = build_server(
+        _settings(default_project="OPS"), {"bitbucket": Connected(make_api(dry_run=False))}
+    )
+    base = {"repository": "uploader", "commit_id": FULL, "title": "pytest"}
+    sent = _structured(await live.call_tool("bitbucket_report_code_insights", base))
+    assert sent["message"] == (
+        "Report local-ci replaced on OPS/uploader commit 0123456789ab with 0 annotations."
+    )
+    assert sent["result"] is None
+    assert not [r for r in bitbucket.requests if r.url.path.endswith("/annotations")]
+
+    dry = build_server(_settings(default_project="OPS"), {"bitbucket": Connected(make_api())})
+    one = {"message": "x", "severity": "medium"}
+    blocked = _structured(
+        await dry.call_tool("bitbucket_report_code_insights", {**base, "annotations": [one]})
+    )
+    assert blocked["request"]["method"] == "PUT"
+    assert blocked["message"].endswith(
+        "The report with this key would be deleted first, and 1 annotation added after it."
+    )

@@ -586,6 +586,21 @@ keeps writes behind a dry-run switch that is on by default.
   submit and discard read the drafts first, so the message (in dry run too) says how
   many go, and they refuse to do nothing. Drafts are the recommended way for an agent to
   review: nothing reaches the team until the user publishes.
+- Build statuses and Code Insights (2026-12-10, from the 10.5 spec, not yet seen live)
+  are for a CI run on the user's own machine, there being no CI server. Builds use the
+  per-repository `POST .../commits/{hash}/builds` (7.14+), which takes `duration`, `ref`,
+  `buildNumber` and `testResults`; the read side still uses the older global resource (see
+  above). `key`, `state` and `url` are required; `url` defaults to the pull request's (or
+  commit's) page, and with `pull_request_id` the source branch's ref is filled in. A
+  given `commit_id` must be the full hash, because statuses are stored under it and an
+  abbreviated one would silently attach to nothing. Code Insights: the spec says reruns
+  must delete the report first (annotations are not de-duplicated), so the tool sends
+  `DELETE .../reports/{key}` (a 404 is fine), `PUT` the report, then one `POST` of the
+  annotations; data fields are typed from their value; annotations over the default cap
+  of 1,000 (a request that passes it is refused whole) are dropped least severe first,
+  and the result says how many. All values are checked against the spec's limits in
+  `bitbucket/reports.py` before anything is sent. Both tools stay on with `ci = false`,
+  which only hides the build reads; both work from `call --no-dry-run` for a script.
 - Changing a comment (`PUT .../comments/{id}`) and deleting one
   (`DELETE .../comments/{id}?version=`) both need the comment's current `version`, so the
   tool reads it first, in dry run too. `resolved` maps to `state` (`RESOLVED`/`OPEN`) for

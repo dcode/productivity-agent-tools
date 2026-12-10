@@ -416,6 +416,7 @@ class BitbucketClient:
         self._jira = f"{settings.path}/rest/jira/latest"
         self._search = f"{settings.path}/rest/search/1.0/search"
         self._branch_utils = f"{settings.path}/rest/branch-utils/latest"
+        self._insights = f"{settings.path}/rest/insights/latest"
         self._default_project = settings.default_project
         self._user_slug = settings.user_slug
 
@@ -568,6 +569,126 @@ class BitbucketClient:
             f"{self.base_url}/projects/{project}/repos/{repository}/pull-requests/"
             f"{pull_request_id}/overview"
         )
+
+    def commit_url(self, project: str, repository: str, commit: str) -> str:
+        """Build the browser URL of a commit.
+
+        Args:
+            project: Project key.
+            repository: Repository slug.
+            commit: Commit hash.
+
+        Returns:
+            The address of the commit's page.
+        """
+        return f"{self.base_url}/projects/{project}/repos/{repository}/commits/{commit}"
+
+    async def pull_request_head(
+        self, repository: str, pull_request_id: int, project: str | None = None
+    ) -> tuple[str, str | None]:
+        """Find a pull request's latest commit and the ref it comes from.
+
+        Args:
+            repository: Repository slug.
+            pull_request_id: Pull request number within the repository.
+            project: Project key, or None for the default project.
+
+        Returns:
+            The commit hash, and the source branch's full ref when Bitbucket gives it.
+
+        Raises:
+            AgentToolsError: If a parameter is invalid or the request fails.
+        """
+        base = self._pull_path(project, repository, pull_request_id)
+        pull = as_object(await self._core.get(base), "pull request")
+        commit = text(pull, "fromRef", "latestCommit")
+        if not commit:
+            raise AgentToolsError("Bitbucket did not give the pull request's latest commit.")
+        return commit, text(pull, "fromRef", "id")
+
+    async def report_build(
+        self, project: str, repository: str, commit: str, payload: dict[str, JsonValue]
+    ) -> WriteOutcome:
+        """Store a build status on a commit (blocked when dry-run is on).
+
+        Uses the per-repository resource Bitbucket 7.14 added, which takes the
+        richer fields (duration, ref, test counts). A later status with the
+        same key replaces this one.
+
+        Args:
+            project: Project key.
+            repository: Repository slug.
+            commit: Full commit hash.
+            payload: The body, from ``reports.build_payload``.
+
+        Returns:
+            The write outcome.
+
+        Raises:
+            AgentToolsError: If the repository or commit is unknown, the server
+                is too old, or the request fails.
+        """
+        key, slug = self._repo(project, repository)
+        try:
+            return await self._core.write(
+                "POST", f"{self._api}/projects/{key}/repos/{slug}/commits/{commit}/builds", payload
+            )
+        except NotFoundError as exc:
+            raise AgentToolsError(
+                f"Bitbucket found no commit {commit} in {key}/{slug} (or it is older than 7.14, "
+                "which added this way of reporting builds)."
+            ) from exc
+
+    async def report_insights(
+        self,
+        project: str,
+        repository: str,
+        commit: str,
+        report_key: str,
+        report: dict[str, JsonValue],
+        annotations: list[JsonValue],
+    ) -> tuple[WriteOutcome, WriteOutcome | None]:
+        """Replace a Code Insights report on a commit, with its annotations.
+
+        Bitbucket does not de-duplicate annotations, so the report with this
+        key is deleted first (which deletes its annotations), then created,
+        then its annotations are added in one request. All three are writes.
+
+        Args:
+            project: Project key.
+            repository: Repository slug.
+            commit: Full commit hash.
+            report_key: The report's key.
+            report: The report body, from ``reports.report_payload``.
+            annotations: The annotations, from ``reports.annotations_payload``.
+
+        Returns:
+            The report's write outcome, and the annotations' (None when there are none).
+
+        Raises:
+            AgentToolsError: If the server has no Code Insights, the repository or
+                commit is unknown, or a request fails.
+        """
+        key, slug = self._repo(project, repository)
+        base = (
+            f"{self._insights}/projects/{key}/repos/{slug}/commits/{commit}/reports/"
+            f"{quote(report_key, safe='')}"
+        )
+        try:
+            await self._core.write("DELETE", base, {})
+        except NotFoundError:
+            pass  # No report with this key yet.
+        try:
+            outcome = await self._core.write("PUT", base, report)
+        except NotFoundError as exc:
+            raise AgentToolsError(
+                f"Bitbucket found no commit {commit} in {key}/{slug}, or has no Code Insights "
+                "(added in 5.15)."
+            ) from exc
+        if not annotations:
+            return outcome, None
+        added = await self._core.write("POST", f"{base}/annotations", {"annotations": annotations})
+        return outcome, added
 
     async def user_slug(self, required: bool = True) -> str | None:
         """Find the signed-in user's slug, asking Bitbucket once per server run.

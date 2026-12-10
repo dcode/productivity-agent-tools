@@ -2,7 +2,8 @@
 
 Bitbucket Data Center: reads of projects, repositories, pull requests, code,
 builds and deployments, plus writes: a branch, pull-request comments (inline,
-drafts, edits, tasks) and reviews. Writes are blocked while `dry_run` is on.
+drafts, edits, tasks), reviews, and build statuses and Code Insights reports for
+a CI run on your own machine. Writes are blocked while `dry_run` is on.
 
 ## Setup
 
@@ -54,6 +55,8 @@ writes, and store it with `set-token bitbucket`.
 | `bitbucket_submit_review` | write | Publish your draft comments at once, optionally approving or marking needs work, with a summary |
 | `bitbucket_discard_review` | write (destructive) | Delete all your draft comments on a pull request |
 | `bitbucket_review_pull_request` | write | Approve, mark as needing work, or withdraw your review |
+| `bitbucket_report_build` | write | Report a build's result (state, tests, duration, link) on a commit or a pull request's latest commit |
+| `bitbucket_report_code_insights` | write | Report a pass/fail report with findings shown on the lines of a pull request's diff |
 
 ## Notes
 
@@ -107,10 +110,49 @@ searches every project unless you name one, and only covers default branches.
 
 If no CI or CD server reports builds or deployments to your Bitbucket, set
 `ci = false`. The three build and deployment tools are then not offered, so the
-agent does not try them, and reading a pull request skips the build lookup.
+agent does not try them, and reading a pull request skips the build lookup. The
+two reporting tools stay on either way; once you report builds yourself (see
+below), take `ci = false` out so the agent can read them.
 
 Bitbucket has no way to list deployments. `bitbucket_get_deployment` needs the
 deployment key, environment key and sequence number that your CI or CD server
 reported, so the agent asks you for them rather than guessing.
 
 Bitbucket text (comments) uses Markdown.
+
+## Reporting builds from your own machine
+
+Without a CI server, a script on your machine can run the checks and report
+them, so the pull request shows a build result (and can require one before
+merging) as it would with a CI server. The tools work from the command line
+with `call`, using the same token and settings as the agent. `--no-dry-run` is
+needed to send.
+
+```bash
+pat() {
+  uv run --project ~/src/productivity-agent-tools productivity-agent-tools "$@"
+}
+pr=(repository=ansible-site project=OPS pull_request_id=42)
+
+pat call bitbucket_report_build "${pr[@]}" state=inprogress \
+  "name=pre-commit and pytest" --no-dry-run
+# ... run `uv run pre-commit run --all-files` and `uv run pytest` in a clean checkout ...
+pat call bitbucket_add_pull_request_comment "${pr[@]}" text="$(cat summary.md)" --no-dry-run
+pat call bitbucket_report_build "${pr[@]}" state=failed tests_passed=40 tests_failed=2 \
+  duration_seconds=95 "description=2 pre-commit hooks failed" \
+  "url=https://bitbucket.example/...?commentId=76" --no-dry-run
+```
+
+- `pull_request_id` reports on the pull request's latest commit. Check that
+  commit out (a `git worktree` keeps your working copy out of it) so the result
+  is for the code it is shown on; or report on a commit with `commit_id` (the
+  full hash).
+- Keep `key` the same across runs (it defaults to `local-ci`): a status with the
+  same key replaces the earlier one, so `inprogress` becomes the result.
+- `url` is required by Bitbucket; it defaults to the pull request's page. The
+  comment holding the results is a better target.
+- `bitbucket_report_code_insights` adds a report whose findings appear on the
+  changed lines of the diff, for linters: pass `annotations` as JSON, such as
+  `annotations='[{"path": "roles/web/tasks/main.yml", "line": 12, "message":
+  "Use FQCN", "severity": "medium"}]'`. A rerun replaces the report and its
+  findings. A repository admin can make the build or the report a merge check.

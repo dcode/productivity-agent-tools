@@ -487,3 +487,50 @@ class PendingReview(BaseModel):
     returned: int = Field(description="Number of draft comments included.")
     more_available: bool = Field(description="True if the server has more threads.")
     comments: list[PendingComment] = Field(description="The draft comments.")
+
+
+class BuildWriteResult(WriteReport):
+    """Outcome of reporting a build status on a commit."""
+
+    project: str = Field(description="Project key of the repository.")
+    repository: str = Field(description="Repository slug.")
+    commit: str = Field(description="Full hash of the commit the build is reported on.")
+    key: str = Field(description="The build's key; a later report with it replaces this one.")
+    state: str = Field(description="SUCCESSFUL, FAILED, INPROGRESS, CANCELLED or UNKNOWN.")
+    build_url: str = Field(description="Where the build's results are, as reported.")
+
+
+class InsightData(BaseModel):
+    """One labelled value shown on a Code Insights report, such as a count."""
+
+    title: str = Field(description="Label, such as 'Findings' or 'Coverage'.")
+    value: str | int | float | bool = Field(description="The value: text, a number or yes/no.")
+
+
+class InsightAnnotation(BaseModel):
+    """One finding on a commit, shown on its line in a pull request's diff."""
+
+    message: str = Field(description="What is wrong, in a sentence.")
+    severity: str = Field(default="medium", description="high, medium or low.")
+    path: str | None = Field(
+        default=None, description="File, from the repository's root; leave out for the commit."
+    )
+    line: int | None = Field(
+        default=None, description="Line in the file's new version; leave out for the file."
+    )
+    type: str | None = Field(default=None, description="bug, code_smell or vulnerability.")
+    link: str | None = Field(default=None, description="Web page with more about it.")
+
+
+class InsightsWriteResult(WriteReport):
+    """Outcome of reporting a Code Insights report on a commit."""
+
+    project: str = Field(description="Project key of the repository.")
+    repository: str = Field(description="Repository slug.")
+    commit: str = Field(description="Full hash of the commit the report is on.")
+    key: str = Field(description="The report's key; a later report with it replaces this one.")
+    result: str | None = Field(default=None, description="PASS, FAIL, or none.")
+    annotations: int = Field(description="Annotations sent (or that would be).")
+    annotations_left_out: int = Field(
+        default=0, description="Annotations over Bitbucket's cap of 1,000, least severe first."
+    )
