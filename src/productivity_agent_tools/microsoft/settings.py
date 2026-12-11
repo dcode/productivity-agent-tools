@@ -49,6 +49,9 @@ class MicrosoftSettings(ProductSettings):
         browser: Browser that ``login microsoft`` starts: a path or a command name. None
             looks for Chrome, then Edge.
         login_timeout_seconds: How long ``login microsoft`` waits for the sign-in to finish.
+        login_hint: Account ``login microsoft`` pre-fills on the sign-in page (sent as the
+            OAuth ``login_hint``), so only Enter, the certificate and its PIN remain. None
+            leaves the field empty.
         sign_in_hours: How long the tenant lets one sign-in be renewed (its Conditional
             Access sign-in frequency), used only to tell the user when to sign in again.
             None when unknown.
@@ -62,6 +65,7 @@ class MicrosoftSettings(ProductSettings):
     scope: str
     browser: str | None = None
     login_timeout_seconds: float = 300.0
+    login_hint: str | None = None
     sign_in_hours: float | None = None
 
 
@@ -144,6 +148,7 @@ def parse_microsoft_settings(raw: dict[str, Any]) -> MicrosoftSettings:
         scope=_required_str(raw, "scope"),
         browser=(as_str(raw, "browser", None) or "").strip() or None,
         login_timeout_seconds=login_timeout(raw, "microsoft", 300.0),
+        login_hint=(as_str(raw, "login_hint", None) or "").strip() or None,
         sign_in_hours=_sign_in_hours(raw),
         **product_overrides(raw, "microsoft"),
     )

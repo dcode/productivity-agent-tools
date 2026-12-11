@@ -30,7 +30,9 @@ NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 REDIRECT = "https://webmail.example.mil/mail/oauthRedirect.html"
 
 
-def ms_settings(timeout: float = 5.0, browser: str | None = sys.executable) -> MicrosoftSettings:
+def ms_settings(
+    timeout: float = 5.0, browser: str | None = sys.executable, login_hint: str | None = None
+) -> MicrosoftSettings:
     return MicrosoftSettings(
         client_id="client-123",
         tenant="tenant-abc",
@@ -40,6 +42,7 @@ def ms_settings(timeout: float = 5.0, browser: str | None = sys.executable) -> M
         scope="https://outlook.example.us/.default",
         browser=browser,
         login_timeout_seconds=timeout,
+        login_hint=login_hint,
         timeout_seconds=12.0,
     )
 
@@ -227,11 +230,17 @@ class Recorder:
 
 
 async def run_sign_in(
-    browser: FakeBrowser, recorder: Recorder, *, wait: float = 5.0
+    browser: FakeBrowser,
+    recorder: Recorder,
+    *,
+    wait: float = 5.0,
+    configured_hint: str | None = None,
+    login_hint: str | None = None,
 ) -> tuple[str, list[str]]:
     said: list[str] = []
     message = await sign_in(
-        ms_settings(wait),
+        ms_settings(wait, login_hint=configured_hint),
+        login_hint=login_hint,
         launch=browser.launcher(),  # ty: ignore[invalid-argument-type]
         redeem=recorder.redeem,
         store=recorder.store,
@@ -260,6 +269,27 @@ async def test_sign_in_waits_for_the_redirect_then_stores_the_refresh_token() ->
     assert session.refresh_token == "refresh-1"
     assert session.config == CONFIG
     assert "refresh-1" not in message and verifier not in message
+
+
+def opened_hint(browser: FakeBrowser) -> list[str] | None:
+    return parse_qs(urlsplit(browser.opened).query).get("login_hint")
+
+
+@pytest.mark.parametrize(
+    ("configured", "given", "expected"),
+    [
+        (None, None, None),
+        ("pat@example.mil", None, ["pat@example.mil"]),
+        ("pat@example.mil", "sam@example.mil", ["sam@example.mil"]),
+        (None, "sam@example.mil", ["sam@example.mil"]),
+    ],
+)
+async def test_sign_in_pre_fills_the_configured_or_given_account(
+    configured: str | None, given: str | None, expected: list[str] | None
+) -> None:
+    browser = Redirecting(on_look=1)
+    await run_sign_in(browser, Recorder(), configured_hint=configured, login_hint=given)
+    assert opened_hint(browser) == expected
 
 
 async def test_sign_in_still_works_when_the_tabs_cannot_be_watched() -> None:

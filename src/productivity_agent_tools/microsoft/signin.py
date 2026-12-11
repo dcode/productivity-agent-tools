@@ -236,7 +236,8 @@ async def sign_in(
     Args:
         settings: The ``[microsoft]`` settings (OAuth client, browser, how long to wait).
         name: Name to store the session under.
-        login_hint: Account to pre-fill on the sign-in page, if given.
+        login_hint: Account to pre-fill on the sign-in page; None uses the
+            ``[microsoft] login_hint`` setting, if any.
         launch: Starts the browser; replaced in tests.
         redeem: Redeems the authorization code; replaced in tests.
         store: Writes the session; replaced in tests.
@@ -259,7 +260,8 @@ async def sign_in(
         f"up to {settings.login_timeout_seconds:.0f} seconds."
     )
     deadline = time.monotonic() + settings.login_timeout_seconds
-    with launch(binary, authorize_url(config, challenge, login_hint)) as browser:
+    hint = login_hint or settings.login_hint
+    with launch(binary, authorize_url(config, challenge, hint)) as browser:
         _log.debug("ms_sign_in_browser", browser=await asyncio.to_thread(browser.version))
         try:
             await asyncio.to_thread(browser.watch_targets)

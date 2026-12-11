@@ -67,6 +67,7 @@ Run `doctor`, then restart your agent to load the tools.
 | `sign_in_hours` | none | How long the tenant lets one sign-in be renewed, so the status tools can say when to sign in again |
 | `browser` | Chrome, then Edge | Browser `login microsoft` starts |
 | `login_timeout_seconds` | `300` | How long `login microsoft` waits |
+| `login_hint` | none | Account pre-filled on the sign-in page, so you only press Enter and pick your certificate |
 
 `[outlook_mail]` and `[outlook_calendar]` keys, besides the
 [shared connection keys](../configuration.md):

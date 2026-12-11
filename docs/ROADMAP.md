@@ -3,10 +3,22 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-11-27.
+Last updated: 2026-12-11.
 
 ## Where things stand
 
+- **`[microsoft] login_hint` (branch `claude/pensive-mccarthy-vfhu19`, 2026-12-11).** Asked
+  for on 2026-12-11: the Microsoft sign-in page opened empty, so every `login microsoft`
+  meant typing the account before the certificate prompt. `login_hint` (optional) is now
+  read from `[microsoft]` and sent as the OAuth `login_hint` on the authorize address, so
+  the email is pre-filled (`signin.py` already built the parameter; nothing passed it).
+  `sign_in(login_hint=...)` still overrides the setting. Documented in
+  `docs/products/outlook.md`, `docs/authentication.md`, `config.example.toml` and
+  `contrib/microsoft-dod.toml`.
+  - **Next:** set `login_hint` in the work laptop's config and run `login microsoft`;
+    check the field is pre-filled and Enter goes to the certificate prompt. If the page
+    still asks to pick an account, try adding `domain_hint`, or `prompt` handling (not
+    built). A `--login-hint` CLI flag was not added (the config covers the daily case).
 - **Release workflow fix (branch `claude/release-dispatch-latest`, 2026-11-27).** The
   `v0.11.0` release never published: its macOS test job was never given a runner by
   GitHub and was cancelled after 15 minutes, so the publish job was skipped (not a bug
