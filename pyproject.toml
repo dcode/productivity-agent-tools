@@ -42,7 +42,9 @@ dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
     "pytest-cov>=7.1.0",
-    "ruff>=0.8",
+    "ruff>=0.17",
+    "rumdl>=0.4.2",
+    "taplo>=0.9.3",
     "ty>=0.0.100",
 ]
 
@@ -52,6 +54,13 @@ docs = [
     "mkdocs>=1.6,<2",
     "mkdocs-material>=9.8",
 ]
+
+[tool.uv]
+# The oldest uv that keeps uv.lock in its current format (revision 5): an older one
+# rewrites it as revision 3 whenever the lock changes, so Dependabot's updates and local
+# ones would flip it back and forth. CI's setup-uv reads this too. Raise it when a new uv
+# moves the lock format on.
+required-version = ">=0.12.22"
 
 [build-system]
 requires = ["hatchling"]
@@ -107,11 +116,19 @@ run-cov = "pytest{env:HATCH_TEST_ARGS:} {args}"
 cov-combine = "python -c \"\""
 cov-report = "coverage report"
 
-# `hatch fmt`: use this project's [tool.ruff] settings instead of hatch's defaults.
+# `hatch fmt`: use this project's [tool.ruff] settings instead of hatch's defaults, and
+# the ruff pinned in uv.lock instead of installing its own, so it matches the hooks.
 [tool.hatch.envs.hatch-static-analysis]
 installer = "uv"
 config-path = "none"
-dependencies = ["ruff>=0.17"]
+dependencies = []
+skip-install = true
+
+[tool.hatch.envs.hatch-static-analysis.scripts]
+lint-check = "uv run --quiet --frozen ruff check {args:.}"
+lint-fix = "uv run --quiet --frozen ruff check --fix {args:.}"
+format-check = "uv run --quiet --frozen ruff format --check --diff {args:.}"
+format-fix = "uv run --quiet --frozen ruff format {args:.}"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
