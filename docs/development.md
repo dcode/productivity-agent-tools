@@ -15,8 +15,13 @@ Install the git hooks once after cloning:
 uv run pre-commit install
 ```
 
-The hooks lint and format Python (ruff), Markdown (rumdl) and TOML (taplo), and
-type-check with ty. To run everything by hand:
+The hooks lint and format Python (ruff), Markdown (rumdl) and TOML (taplo),
+type-check with ty, and check that `uv.lock` matches `pyproject.toml`. Each runs
+the tool from the dev dependency group through `uv run`, so `uv.lock` is the
+only place a tool's version is pinned: add a new hook the same way, not as a
+remote repository with its own `rev:` (`tests/test_tooling.py` checks this).
+The project needs uv 0.12.22 or newer (`[tool.uv] required-version`). To run
+everything by hand:
 
 ```bash
 uv run pre-commit run --all-files
@@ -98,7 +103,8 @@ GitHub Actions runs on every pull request and on every push to `main`:
 
 A push to `main` that changes the docs also publishes the site to GitHub Pages.
 Dependabot opens weekly pull requests for GitHub Actions and Python dependency
-updates.
+updates. The latter include the lint tools, so one update moves the hooks,
+`hatch fmt` and CI together.
 
 ## Releasing
 

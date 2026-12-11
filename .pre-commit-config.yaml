@@ -1,33 +1,65 @@
 # Install once with: uv run pre-commit install
+#
+# Every hook runs a tool from the dev group through `uv run`, so uv.lock is the one
+# place their versions are pinned and Dependabot's uv updates move hooks, `uv run`
+# and CI together. Do not add a remote `repo:` with its own `rev:`: it would pin a
+# second copy that Dependabot never bumps. tests/test_tooling.py enforces this.
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    # Keep in step with ruff in uv.lock, so the hook and `uv run ruff` agree.
-    rev: v0.17.6
-    hooks:
-      - id: ruff-check
-        args: [--fix]
-      - id: ruff-format
-
-  - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.4.2
-    hooks:
-      - id: rumdl
-      - id: rumdl-fmt
-
-  - repo: https://github.com/ComPWA/taplo-pre-commit
-    rev: v0.9.3
-    hooks:
-      - id: taplo-format
-      - id: taplo-lint
-        # Syntax-only: taplo cannot parse the current online schema catalog, and
-        # skipping it keeps the hook working without network access.
-        args: [--no-schema]
-
   - repo: local
     hooks:
+      - id: uv-lock
+        name: uv.lock matches pyproject.toml
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --frozen ruff check --force-exclude --fix
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: ruff-format
+        name: ruff format
+        # --force-exclude keeps [tool.ruff.format] exclude in force for named files.
+        entry: uv run --frozen ruff format --force-exclude
+        language: system
+        types_or: [python, pyi, markdown]
+        require_serial: true
+
+      - id: rumdl
+        name: rumdl check
+        entry: uv run --frozen rumdl check
+        language: system
+        types: [markdown]
+        require_serial: true
+
+      - id: rumdl-fmt
+        name: rumdl fmt
+        entry: uv run --frozen rumdl fmt
+        language: system
+        types: [markdown]
+        require_serial: true
+
+      - id: taplo-format
+        name: taplo format
+        entry: uv run --frozen taplo format
+        language: system
+        types: [toml]
+
+      - id: taplo-lint
+        name: taplo lint
+        # Syntax-only: taplo cannot parse the current online schema catalog, and
+        # skipping it keeps the hook working without network access.
+        entry: uv run --frozen taplo lint --no-schema
+        language: system
+        types: [toml]
+
       - id: ty
         name: ty (type check)
-        entry: uv run ty check
+        entry: uv run --frozen ty check
         language: system
         types: [python]
         pass_filenames: false

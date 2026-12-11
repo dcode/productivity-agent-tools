@@ -29,8 +29,27 @@ Last updated: 2026-12-11.
   `[tool.rumdl.per-file-flavor]` sets them to `standard` (the `gfm` alias is accepted only
   by the CLI's `--flavor`, not by this table). Its remaining 14 findings (MD076, mixed
   tight and loose items in one list) were fixed by adding blank lines in ROADMAP.md.
-  - **Watch:** Dependabot does not bump the pre-commit hook pins; keep the ruff pin in step
-    with `uv.lock` by hand when Dependabot moves ruff.
+  - **Superseded by the next entry:** the hook pins are gone.
+- **One place for tool versions (same branch, 2026-12-11).** Dependabot bumps `uv.lock`
+  but not pre-commit `rev:` pins, nor the ruff `hatch fmt` installed for itself, so those
+  drifted. Rather than a check that the copies agree, the copies are gone:
+  - Every pre-commit hook is `repo: local` running `uv run --frozen <tool>`; rumdl and
+    taplo joined the dev group (the old hooks pip-installed the same PyPI wheels). A new
+    `uv-lock` hook runs `uv lock --check` when `pyproject.toml` or `uv.lock` changes.
+  - `hatch fmt` installs nothing: its four scripts run `uv run --quiet --frozen ruff`
+    (`--quiet` hides uv's warning about hatch's own `VIRTUAL_ENV`).
+  - `[tool.uv] required-version = ">=0.12.22"`: measured, the oldest uv that keeps the
+    lock at `revision = 5` when it rewrites it; uv 0.11 to 0.12.21 write `revision = 3`,
+    so a local `uv lock` flipped the format Dependabot wrote. CI's setup-uv reads it.
+  - `tests/test_tooling.py` fails if a remote hook, a hook tool outside the dev group, a
+    `hatch fmt` dependency or a `version:` on setup-uv comes back. Checked that each
+    case fails.
+  - **Not covered (Dependabot does not touch them):** the Python version, set in
+    `requires-python`, ruff `target-version`, ty `python-version`, hatch-test's matrix
+    and CI's wheel check. They change together on purpose, by hand.
+  - **Needs on the laptop:** uv 0.12.22 or newer (`uv self update`, or `brew upgrade
+    uv`); an older uv now stops with that advice. Then `uv sync` and
+    `uv run pre-commit install --overwrite` (hooks now run from `.venv`).
 - **Release workflow fix (branch `claude/release-dispatch-latest`, 2026-11-27).** The
   `v0.11.0` release never published: its macOS test job was never given a runner by
   GitHub and was cancelled after 15 minutes, so the publish job was skipped (not a bug
