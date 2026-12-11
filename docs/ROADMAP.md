@@ -19,6 +19,18 @@ Last updated: 2026-12-11.
     check the field is pre-filled and Enter goes to the certificate prompt. If the page
     still asks to pick an account, try adding `domain_hint`, or `prompt` handling (not
     built). A `--login-hint` CLI flag was not added (the config covers the daily case).
+- **Lint tooling in step (same branch, 2026-12-11).** Pre-commit (what CI runs) was already
+  clean, but `ruff format .` and `hatch fmt` failed on `docs/contributing/plugin.md`:
+  its exclusion lived only in `.pre-commit-config.yaml`. It is now in
+  `[tool.ruff.format] exclude` in `pyproject.toml`. Hook pins: ruff `v0.17.4` → `v0.17.6`
+  (matches `uv.lock`), rumdl `v0.3.2` → `v0.4.2`. rumdl 0.4 sees `mkdocs.yml` and checks
+  `docs/` by MkDocs rules (4-space list nesting), so it reported ~300 false findings in
+  DESIGN.md and ROADMAP.md, which stay off the site and are read on GitHub (2-space);
+  `[tool.rumdl.per-file-flavor]` sets them to `standard` (the `gfm` alias is accepted only
+  by the CLI's `--flavor`, not by this table). Its remaining 14 findings (MD076, mixed
+  tight and loose items in one list) were fixed by adding blank lines in ROADMAP.md.
+  - **Watch:** Dependabot does not bump the pre-commit hook pins; keep the ruff pin in step
+    with `uv.lock` by hand when Dependabot moves ruff.
 - **Release workflow fix (branch `claude/release-dispatch-latest`, 2026-11-27).** The
   `v0.11.0` release never published: its macOS test job was never given a runner by
   GitHub and was cancelled after 15 minutes, so the publish job was skipped (not a bug
@@ -892,6 +904,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   meeting note and check a missing one with `GET /me/events/{id}` (404 means deleted).
   **Plan:** delta for calendar and mail together when moving to Graph, with one shared
   token store.
+
 - **GitLab (self-managed)**: `gitlab_wiki` and `gitlab_scm` products sharing a `gitlab`
   token, a GitLab `ApiClient` adapter (error format differs from Atlassian's), and a
   Jira–GitLab integration if issues are tracked in Jira. Not started; the plugin structure
@@ -899,6 +912,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   integration per code host, or a capability (`CodeHost`) that every code host offers?
   **Leaning (2026-11-19): a capability**, as `TaskSource` / `MeetingSource` did for the
   Obsidian sync; see DESIGN.md, Overall shape.
+
 - **Multiple accounts of one product (multi-tenancy)** — design notes, not started
   (captured 2026-11-15). Motivation: run the *same* product against two accounts at once —
   e.g. an Army M365 mailbox and a civilian-employer M365 mailbox, each its own credential
@@ -939,11 +953,14 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   - Single-instance must stay dead simple; multi-instance strictly opt-in.
   - Writes (later) make cross-account mistakes costly: distinct prefixes + per-instance
     `dry_run`.
+
 - **More Confluence:** labels (`content/{id}/label`), attachments (a photo for "About
   me", then `ac:image` with `ri:attachment`), page comments, blog posts, and `@` mentions
   from Markdown. The 10.2.20 OpenAPI spec is at
   `https://dac-static.atlassian.com/server/confluence/10.2.20.swagger.v3.json`.
+
 - **OpenTelemetry** traces of httpx requests and responses, alongside structlog.
+
 - **Microsoft Graph (Microsoft 365 calendar, then mail):** an adapter plus product modules.
   Design interview done (2026-11-13/14); the decisions are in DESIGN.md (Roadmap section).
   **Status: blocked on admin consent.** The sign-in probe (`scripts/ms_graph_probe.py`,
@@ -1036,6 +1053,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      (paste the refresh token, or `--from-response` the captured JSON) and verifies by
      redeeming once. `[microsoft]` is a reserved table in `parse_settings` (no product yet,
      so `serve`/`doctor` ignore it). Full unit coverage; no adapter/tools yet.
+
   2. ~~**Outlook REST adapter + read-only `outlook_calendar`/`outlook_mail` products**, GET
      only, on `outlook-dod.office365.us/api/v2.0`, fed by `microsoft_token`.~~ **Done
      (2026-11-15), version 0.6.0.** The `microsoft/` package gained `OutlookClient` (the
@@ -1060,6 +1078,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      specifics. `contrib/microsoft-dod.toml` gained the two product tables. Fully unit
      tested against a fake Outlook; **never run against the live tenant yet** (see
      "Confirm against the real servers").
+
   3. ~~**Optional: automate the seed.**~~ **Done (2026-11-18) as `login microsoft`**, the
      ServiceNow model rather than a debug-bridge pull: the browser drives the sign-in on
      a throwaway profile, the tool watches tab addresses for the OAuth redirect and
@@ -1092,6 +1111,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   split), and already implemented that way for the Outlook REST stopgap. When the Graph
   path is built, reuse the same two products and swap only the adapter/credential. The
   shared-token machinery (`cli._open_server` resolving a token name once) is in place.
+
 - **ServiceNow (helpdesk requests):** request software for the laptop and keep track of
   the requests. Sign-in is SAML through a federation host that asks for a smart-card
   certificate, so there is no token to store: basic auth has no password to use, and OAuth
@@ -1161,6 +1181,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      `credentials.py` with `HeaderProvider`, `Credential`, `CredentialResolver`,
      `bearer_token` and `personal_access_token`; `Product.resolve_credential`; the adapter
      asks for headers before every request. No behaviour change for the Atlassian products.
+
   2. ~~**`ServiceNowClient` adapter and `login servicenow`**~~ **Done (2026-11-14), on
      `main`.** What was built:
      - `transport.py`: `HttpAdapter`, the machinery every adapter shares, split out of
@@ -1180,12 +1201,14 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
 
      Not done, on purpose: no `logout` verb yet (the Keychain entry can be deleted by
      hand), and `login` is POSIX-only.
+
   3. **`servicenow` product, reads and writes.** **Incidents done (2026-11-23, 0.11.0):**
      `servicenow_list_incidents`, `servicenow_get_incident`, `servicenow_get_incident_form`,
      `servicenow_create_incident` through the form (see "Where things stand"). Still to
      build, next: my requests and items with stage and approval, one item in detail with
      comments, catalog search, and any item's form (`servicenow/forms.py` reads one
      already).
+
   4. **More writes behind `dry_run`:** order an item (`order_now` with the form's
      variables, checked by the same `forms.py`), add a comment to an incident or item.
      Not probed beyond what the incident create checks will show.
@@ -1198,10 +1221,13 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   - Whether scripted use of the helpdesk is within the acceptable-use policy; ask before
     building writes.
   - Reading the checked-out item's variables (what was asked for) on an existing request.
+
 - **Sprints:** put an issue in a sprint by name (needs the board API to find the sprint's
   id), and list a board's sprints.
+
 - **Other custom Jira fields** (`customfield_*`), read and set through the same screen
   metadata.
+
 - **More Bitbucket writes:** comments on a file or line of the diff (needs the anchor's
   path, line, line type and file type), resolving and reopening tasks, editing or deleting
   the user's own comments.
