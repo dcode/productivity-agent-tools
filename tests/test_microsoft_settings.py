@@ -52,6 +52,21 @@ def test_parse_requires_each_oauth_field(missing: str) -> None:
         parse_microsoft_settings(table)
 
 
+def test_parse_reads_the_login_hint() -> None:
+    settings = parse_microsoft_settings({**TABLE, "login_hint": " pat@example.mil "})
+    assert settings.login_hint == "pat@example.mil"
+
+
+@pytest.mark.parametrize("table", [TABLE, {**TABLE, "login_hint": "  "}])
+def test_no_login_hint_leaves_it_unset(table: dict[str, str]) -> None:
+    assert parse_microsoft_settings(table).login_hint is None
+
+
+def test_parse_rejects_a_login_hint_that_is_not_a_string() -> None:
+    with pytest.raises(ConfigError, match="login_hint"):
+        parse_microsoft_settings({**TABLE, "login_hint": 42})
+
+
 def test_parse_rejects_a_blank_field() -> None:
     with pytest.raises(ConfigError, match=r"microsoft\.origin"):
         parse_microsoft_settings({**TABLE, "origin": "   "})

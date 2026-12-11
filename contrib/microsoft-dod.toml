@@ -41,6 +41,9 @@ sign_in_hours = 18
 # long it waits for you to finish signing in.
 # browser = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 # login_timeout_seconds = 300
+# Your account, pre-filled on the sign-in page so you only press Enter and pick
+# your certificate (and its PIN). Default: the field is left empty.
+# login_hint = "first.last.civ@army.mil"
 
 # Shared connection for the Outlook products: the base URL lives here once, and
 # no cookies table means they inherit none (this host has no DoD consent banner,

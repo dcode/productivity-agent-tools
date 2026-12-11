@@ -104,7 +104,9 @@ What `login` does and does not do:
 
 `login` needs macOS or Linux and a browser whose policy allows remote debugging.
 Set `browser` (a path or command name) and `login_timeout_seconds` (default
-300) under `[servicenow]` or `[microsoft]` if you need to.
+300) under `[servicenow]` or `[microsoft]` if you need to. Under `[microsoft]`,
+`login_hint = "you@example.mil"` pre-fills your account on the sign-in page, so
+you press Enter and go straight to choosing your certificate.
 
 What each sign-in collects, and how long it lasts, is on the
 [ServiceNow](products/servicenow.md) and [Outlook](products/outlook.md) pages.
