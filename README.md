@@ -2,7 +2,7 @@
 
 ![productivity-agent-tools logo](docs/assets/logo.svg)
 
-An MCP server that gives an AI agent (Goose first, Claude Code later) typed tools
+An MCP server that gives an AI agent (Goose or Claude Code) typed tools
 for daily work, built for an enterprise network where those tools sit behind a
 VPN, single sign-on and a consent-banner proxy. Each product is switched on by
 its own table in the config:
@@ -51,7 +51,15 @@ the same way; see the [product pages](docs/products/index.md).
    uv run productivity-agent-tools doctor
    ```
 
-4. Add the server to Goose, then restart Goose:
+4. Add the server to your agent, then restart it. This repository is a plugin
+   for both Claude Code and Goose, with skills for the daily workflow:
+
+   ```bash
+   claude plugin install productivity-agent-tools --marketplace dcode/productivity-agent-tools
+   goose plugin install https://github.com/dcode/productivity-agent-tools.git
+   ```
+
+   Or register this checkout with Goose instead (see [agents](docs/agents.md)):
 
    ```bash
    uv run productivity-agent-tools configure-agent

@@ -3,9 +3,66 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-12.
 
 ## Where things stand
+
+- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, PR #29, 2026-12-12).
+  Start here.** Asked for on 2026-12-12: make the repo installable as a plugin for Goose
+  and Claude; then (same day) prefer the Agent Plugins format to `.goose-plugin/`, and
+  follow the pre-commit checks and AGENTS.md of github.com/dcode/skills. The repository
+  root is now an [Agent Plugins](https://agent-plugins.org/) 1.0.0 package, installed
+  from GitHub with
+  `claude plugin install productivity-agent-tools --marketplace dcode/productivity-agent-tools`
+  or `goose plugin install https://github.com/dcode/productivity-agent-tools.git`.
+  - **Files** (table and reasons in `docs/development.md`, Plugins and skills; decision in
+    DESIGN.md, Overall shape): `plugin.json` (schema-checked) and its byte-identical copy
+    `.claude-plugin/plugin.json`; `.claude-plugin/marketplace.json` (repo as its own
+    marketplace, entry `version` = `plugin.json`'s); `.claude-plugin/icon.png` (logo at
+    1024 px); `mcp.json` (portable server: `uv run --frozen --no-dev --quiet --project
+    ${PLUGIN_ROOT} ... serve`, environment in `${PLUGIN_DATA}/venv`); `.mcp.json` (an
+    `sh -c` bridge, because neither agent reads `mcp.json` yet and each expands only its
+    own root variable; it reads `$CLAUDE_PLUGIN_ROOT` or `$PLUGIN_ROOT` at run time);
+    `skills/{plan-day,meeting-prep,wrap-day}/SKILL.md`.
+  - **Skills come from the recipes:** `scripts/build_skills.py` writes each
+    `contrib/goose/*.yaml` as a SKILL.md with only spec frontmatter keys (no
+    `argument-hint`): `{{ day }}` becomes `<day>`, parameters and defaults are listed in
+    the body, and a "Use when" line comes from the script's `WHEN` table. `skills/` is
+    excluded from rumdl so the files stay as written.
+  - **Checks, from dcode/skills:** pre-commit-hooks (whitespace, end of file, YAML, JSON,
+    large files, shebangs; `contrib/obsidian/` keeps its trailing spaces), shellcheck
+    (found and fixed an unquoted `$(pwd)` in `scripts/smoke-test.sh`), `check-jsonschema`
+    for `plugin.json`, its copy and `mcp.json`, and the two copied scripts
+    `scripts/check_plugin_manifests.py` and `scripts/validate_skills.py`.
+    `tests/test_plugins.py` also checks the version against `__version__`, runs the
+    `.mcp.json` script with a stand-in `uv` as each agent would, and checks the skills
+    match the recipes. New `AGENTS.md`; no `CLAUDE.md`, since Claude Code reads
+    `AGENTS.md` when there is none (user, 2026-12-12).
+  - **Not adopted: codespell (American English).** It finds 109 British spellings (63
+    "cancelled", also behaviour, colour, licence...). Some are likely values from outside
+    APIs (TaskNotes, Graph, ServiceNow) that must not change, so it needs its own change
+    that sorts prose from data. **Open: the user to decide whether to do that next.**
+  - **Checked here (cloud session, Obsidian-only config, throwaway homes):** `claude plugin
+    validate .` passes; a local `claude plugin install` lists 3 skills and the server, and
+    `claude mcp list` reports it Connected with the venv in the plugin's data folder.
+    Goose 1.63.0 (release binary): `goose plugin install` from a git URL imported the
+    skills as `productivity-agent-tools:<skill>`, and a `goose run` offered the model all 9
+    `obsidian_` tools (`productivity-agent-tools_productivity__obsidian_*`) and the skills,
+    with `.venv` in the plugin's folder. No model was run against the skills. Also seen
+    in Claude Code 2.1.346: `mcpServers` in a marketplace entry are listed by
+    `claude plugin details` but never started, and `${PLUGIN_ROOT}` is not expanded.
+  - **Releasing:** bump `plugin.json` and the marketplace entry with `hatch version`, then
+    `cp plugin.json .claude-plugin/plugin.json` (documented in `docs/development.md`).
+    Claude Code users only get a release when the version changes.
+  - **Next (on the work laptop, after merge):** install both from GitHub; check the first
+    start (the environment build) does not time out in Claude Code, and that Goose Desktop
+    finds `uv` and `sh` when opened from the Dock (if not, `configure-agent` stays the
+    way). Remove the old `productivity` extension from Goose's config if switching to the
+    plugin, or tools are offered twice. Then try `/productivity-agent-tools:plan-day` in
+    Claude Code against the real vault. Delete `.mcp.json` once both agents read
+    `mcp.json`.
+  - **Ideas, not started:** `configure-agent --agent claude` (`claude mcp add` by absolute
+    path) for checkout installs.
 
 - **`[microsoft] login_hint` (branch `claude/pensive-mccarthy-vfhu19`, 2026-12-11).** Asked
   for on 2026-12-11: the Microsoft sign-in page opened empty, so every `login microsoft`
@@ -651,6 +708,7 @@ Last updated: 2026-12-11.
       suspicious paths, `doctor` per product
 - [x] CLI: `serve`, `doctor`, `set-token` (asks which when unnamed), `login`, `export-ca`,
       `call` (with `--field`), `configure-agent` (Goose)
+- [x] Plugin for Claude Code and Goose, installed from GitHub, with the recipes as skills
 - [x] Token sources: environment, `token_cmd`, env file, keychain; command and file set
       per product, per group or at the top; `$VAR` and `~` expanded
 - [x] Project: hatch, uv, ruff, ty, rumdl, taplo, pre-commit, CI on Linux and macOS, tag

@@ -85,6 +85,56 @@ so the entry point is installed. A product can also be a separate package:
 [Writing a product plugin](contributing/plugin.md) builds one step by step, and
 `examples/holidays-plugin/` is the tested result.
 
+## Plugins and skills
+
+The repository root is an [Agent Plugins](https://agent-plugins.org/specification)
+1.0.0 package, the same layout as [dcode/skills](https://github.com/dcode/skills), and
+also a Claude Code plugin and marketplace (see [Agents](agents.md)):
+
+| File | Read by | What it holds |
+|---|---|---|
+| `plugin.json` | Agent Plugins clients, Goose | Name, version, description; checked against the published schema |
+| `.claude-plugin/plugin.json` | Claude Code | A byte-identical copy of `plugin.json`: Claude Code reads only this one, and not through a symlink |
+| `.claude-plugin/marketplace.json` | Claude Code | The repository as its own marketplace, with the plugin at `./`; its `version` matches `plugin.json` |
+| `.claude-plugin/icon.png` | Claude Code | The logo at 1024 px; the listing does not accept SVG |
+| `mcp.json` | Agent Plugins clients | The server, portably: `uv run --frozen --no-dev --quiet --project ${PLUGIN_ROOT} productivity-agent-tools serve`, its environment in `${PLUGIN_DATA}` |
+| `.mcp.json` | Claude Code, Goose | The same command for agents that do not read `mcp.json` yet (below) |
+| `skills/<name>/SKILL.md` | all | Agent Skills, written from the recipes in `contrib/goose/` |
+
+Neither agent reads `mcp.json` yet (checked 2026-12-12 with Claude Code 2.1.346 and
+Goose 1.63.0). Both read `.mcp.json` from a plugin's folder, but each expands only its
+own variable when it loads it: Claude Code `${CLAUDE_PLUGIN_ROOT}` and
+`${CLAUDE_PLUGIN_DATA}`, Goose `${PLUGIN_ROOT}`. Both also set those variables in the
+server's environment, so `.mcp.json` runs a short `sh -c` script that reads whichever
+is set (`$CLAUDE_PLUGIN_ROOT`, else `$PLUGIN_ROOT`; the data folder likewise, else uv's
+`.venv` in the plugin's folder) and then runs the `mcp.json` command. The script has no
+braces, so neither agent rewrites it. Outside a plugin, as a project server in this
+checkout, it exits with a message. Once both agents read `mcp.json`, delete
+`.mcp.json`.
+
+Edit `plugin.json`, then copy it (a hook fails until the two match):
+
+```bash
+cp plugin.json .claude-plugin/plugin.json
+```
+
+The recipes are the one source of the daily-workflow instructions. After changing one,
+write the skills again (a test fails until they match). Their frontmatter keeps to the
+Agent Skills spec's keys, so parameters are described in the body:
+
+```bash
+uv run python scripts/build_skills.py
+```
+
+Pre-commit checks the package as dcode/skills does: `check-jsonschema` validates
+`plugin.json`, its copy and `mcp.json` against the published schemas (it fetches them,
+so it needs the network), `scripts/check_plugin_manifests.py` compares the copies and
+versions, and `scripts/validate_skills.py` checks each skill's frontmatter, name, size
+and links (both scripts copied from dcode/skills). `tests/test_plugins.py` runs the
+last two as well, checks the version against `__version__`, and runs the `.mcp.json`
+script as each agent would. `skills/` is left out of rumdl so the files stay exactly as
+written. Check the Claude Code side with `claude plugin validate .`.
+
 ## Continuous integration
 
 GitHub Actions runs on every pull request and on every push to `main`:
@@ -102,7 +152,11 @@ updates.
 
 ## Releasing
 
-1. Bump the version: `hatch version minor` (or `patch`, `major`), then commit.
+1. Bump the version: `hatch version minor` (or `patch`, `major`), set the same
+   version in `plugin.json` and in the plugin's entry in
+   `.claude-plugin/marketplace.json`, run `cp plugin.json .claude-plugin/plugin.json`
+   (a test and a hook fail until all agree), then commit. Plugin users get the release
+   once the manifests carry its version.
 2. Once the release is on `main`, tag the commit where its code is complete,
    normally the last commit it landed with, with the version prefixed by `v`, and
    push the tag. The version string may have changed earlier in the branch; the

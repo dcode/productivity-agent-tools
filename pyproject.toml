@@ -163,7 +163,9 @@ error-on-warning = true
 
 [tool.rumdl]
 line-length = 100
-exclude = [".venv", "LICENSE", "contrib/obsidian"]
+# skills/ is written from the Goose recipes by scripts/build_skills.py and checked against
+# them by tests/test_plugins.py; reformatting it here would make it differ.
+exclude = [".venv", "LICENSE", "contrib/obsidian", "skills"]
 
 # rumdl reads mkdocs.yml and checks docs/ by MkDocs rules (4-space list nesting). The
 # working documents stay off the site (mkdocs.yml exclude_docs) and are read on GitHub,

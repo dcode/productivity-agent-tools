@@ -1,0 +1,16 @@
+{
+  "name": "productivity-agent-tools",
+  "owner": {
+    "name": "Derek Ditch",
+    "url": "https://github.com/dcode"
+  },
+  "description": "The productivity-agent-tools plugin, from its own repository.",
+  "plugins": [
+    {
+      "name": "productivity-agent-tools",
+      "source": "./",
+      "version": "0.12.0",
+      "description": "Typed tools for Jira, Bitbucket, Confluence, ServiceNow, Outlook and Obsidian, with daily-workflow skills."
+    }
+  ]
+}

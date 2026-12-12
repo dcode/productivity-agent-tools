@@ -1,7 +1,7 @@
 # productivity-agent-tools
 
 An [MCP](https://modelcontextprotocol.io/) server that gives an AI agent (Goose
-first, Claude Code later) typed tools for daily work. It is built for an
+or Claude Code) typed tools for daily work. It is built for an
 enterprise network where the tools sit behind a VPN, single sign-on and a
 consent-banner proxy, and it runs on the same laptop as the agent.
 

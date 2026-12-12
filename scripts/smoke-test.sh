@@ -554,7 +554,7 @@ if [ "${#OBSERVED[@]}" -gt 0 ]; then
 fi
 printf '   full output: %s\n' "$OUT_DIR"
 
-zip_name="$(basename $(pwd))-$(build-identifier).zip"
+zip_name="$(basename "$(pwd)")-$(build-identifier).zip"
 mkdir -p dist
 # zip adds to an archive that already exists, and two runs of one build share a name,
 # so start afresh: otherwise a result a failed check removed survives from the last run.

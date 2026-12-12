@@ -242,8 +242,26 @@ keeps writes behind a dry-run switch that is on by default.
 - One Python package and one MCP server (`productivity-agent-tools serve`, stdio), using the
   official `mcp` SDK. MCP was chosen because both Goose and Claude Code speak it, so adding
   Claude Code later is registration work, not a rewrite.
-- Goose is the only supported agent host. Claude Code is off the roadmap because it will
-  not be available in the work environment for a long time (see Out of Scope).
+- **Goose and Claude Code are both supported, as one Agent Plugins package (2026-12-12).**
+  Goose was the only host while Claude Code was not available in the work environment; the
+  user asked for both, and for the vendor-neutral [Agent Plugins](https://agent-plugins.org/)
+  1.0.0 format over Goose's own `.goose-plugin/`, laid out as in github.com/dcode/skills:
+  `plugin.json` at the top (metadata only; the schema is closed), a byte-identical copy in
+  `.claude-plugin/` (Claude Code reads only that, not through a symlink), `mcp.json` for the
+  server, and `skills/`. The skills are the Goose recipes, written by
+  `scripts/build_skills.py`, so the recipes stay the one source.
+  - The server runs as `uv run --frozen --no-dev --project <plugin root> ... serve`: the
+    lockfile, not the newest releases, decides what runs, and the environment goes in the
+    plugin's data folder because the plugin's own folder is replaced on update.
+  - **`.mcp.json` is a bridge.** Neither Claude Code 2.1.346 nor Goose 1.63.0 reads
+    `mcp.json`; both read `.mcp.json`, but each expands only its own root variable at load.
+    Both set it in the server's environment, so `.mcp.json` is an `sh -c` script, without
+    braces, that picks whichever is set. Rejected: servers in the Claude manifest (it must
+    stay a copy of the schema-closed `plugin.json`); in the marketplace entry (shown by
+    `claude plugin details` but not started); two `.mcp.json` entries (each agent would
+    start the other's, with an unexpanded variable). Delete the bridge once both read
+    `mcp.json`.
+  - `configure-agent` stays for a checkout (Goose by absolute path).
 - One server with one sub-package per product (`jira/`, `bitbucket/`), each with
   `client.py`, `models.py`, `tools.py`, `settings.py` and `product.py`. A shared core
   (`http.py`, `config.py`, `tokens.py`, `logs.py`, `payload.py`, `tooling.py`,
@@ -1109,9 +1127,6 @@ Designed for but deferred. [ROADMAP.md](ROADMAP.md) has the ordered backlog and 
   deferred (see Roadmap).
 - **Deleting or moving Confluence pages between spaces.** Left to the browser.
 - **Microsoft 365.** Deferred (see Roadmap).
-- **Claude Code as an agent host.** Not planned: it will not be available in the work
-  environment for a long time. Because the server speaks MCP, adding it later means only a
-  second `configure-agent` target (see Overall shape).
 - **One MCP server per product.** Rejected in favor of one server with product modules (see
   Overall shape).
 - **A stdlib-only, dependency-free build.** Unnecessary because PyPI is reachable from the
@@ -1139,7 +1154,9 @@ Designed for but deferred. [ROADMAP.md](ROADMAP.md) has the ordered backlog and 
   Such paths are questioned rather than rejected, because a real reverse proxy may mount
   products under a shared prefix.
 - **The Goose launch failure:** Goose could not start `uv run ... serve` from its own working
-  directory. That led to `configure-agent` launching the server by absolute path.
+  directory. That led to `configure-agent` launching the server by absolute path. The
+  plugins do use `uv run`, with `--project` and an absolute root from the agent's variable;
+  Goose 1.63.0 started that from its own working directory (checked 2026-12-12).
 - **Model credit budget:** the agent's model runs on a daily credit quota. When code search
   failed, the agent tried to rebuild it by listing every repository in every project and ran
   out of quota. Tool error messages therefore tell the agent what not to do, as well as what
