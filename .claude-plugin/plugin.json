@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "productivity-agent-tools",
+  "version": "0.12.0",
+  "description": "Typed tools for daily work: Jira, Bitbucket and Confluence (Data Center), ServiceNow, Outlook mail and calendar, and an Obsidian vault, with skills to plan the day, prepare a meeting and wrap up the day.",
+  "author": {
+    "name": "Derek Ditch",
+    "url": "https://github.com/dcode"
+  },
+  "homepage": "https://dcode.github.io/productivity-agent-tools/",
+  "repository": "https://github.com/dcode/productivity-agent-tools",
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "jira",
+    "bitbucket",
+    "confluence",
+    "servicenow",
+    "outlook",
+    "obsidian",
+    "mcp"
+  ]
+}

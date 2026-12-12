@@ -180,8 +180,11 @@ extensions:
     timeout: 300
 ```
 
-## Other agents
+## Skills and other agents
 
-The recipes are plain instructions over the server's tools. Claude Code or any
-other MCP agent can follow them: paste a recipe's `instructions` as a custom
-command, with `{{ day }}` replaced by the day.
+The recipes are plain instructions over the server's tools. The plugin carries
+the same instructions as skills (see [Agents](agents.md#recipes-and-skills)): in
+Claude Code run `/productivity-agent-tools:plan-day`, `meeting-prep` or
+`wrap-day`, or ask for one in your own words; in Goose, with the plugin
+installed, ask for the day to be planned and it loads the skill. Any other agent
+that reads Agent Skills or Agent Plugins can use `skills/` in this repository.

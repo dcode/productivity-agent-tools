@@ -1,5 +1,17 @@
 # Install once with: uv run pre-commit install
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # The Obsidian templates end task lines in "- [ ] ", which Obsidian needs as typed.
+      - id: trailing-whitespace
+        exclude: ^contrib/obsidian/
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+      - id: check-executables-have-shebangs
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Keep in step with ruff in uv.lock, so the hook and `uv run ruff` agree.
     rev: v0.17.6
@@ -30,4 +42,43 @@ repos:
         entry: uv run ty check
         language: system
         types: [python]
+        pass_filenames: false
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  # The plugin's manifests against the published Agent Plugins 1.0.0 schemas. plugin.json
+  # and its .claude-plugin/ copy are one file; mcp.json is the portable server list.
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.39.0
+    hooks:
+      - id: check-jsonschema
+        name: check plugin.json (Agent Plugins 1.0.0 schema)
+        files: ^(\.claude-plugin/)?plugin\.json$
+        args: [--schemafile, https://agent-plugins.org/schemas/1.0.0/plugin.schema.json]
+      - id: check-jsonschema
+        name: check mcp.json (Agent Plugins 1.0.0 schema)
+        files: ^mcp\.json$
+        args: [--schemafile, https://agent-plugins.org/schemas/1.0.0/mcp.schema.json]
+
+  - repo: local
+    hooks:
+      - id: validate-skills
+        name: validate skills (Agent Skills spec + repo conventions)
+        entry: python scripts/validate_skills.py skills
+        language: python
+        additional_dependencies: [pyyaml>=6]
+        files: ^(skills/|scripts/validate_skills\.py$)
+        pass_filenames: false
+
+      # .claude-plugin/plugin.json is a byte-identical copy of plugin.json (Claude Code
+      # reads only that one, and not through a symlink), and the marketplace entry's
+      # version must match.
+      - id: check-plugin-manifests
+        name: check plugin manifests match
+        entry: python scripts/check_plugin_manifests.py
+        language: python
+        files: ^(plugin\.json|\.claude-plugin/.*\.json|scripts/check_plugin_manifests\.py)$
         pass_filenames: false

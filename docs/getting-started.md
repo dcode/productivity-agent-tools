@@ -1,6 +1,6 @@
 # Getting started
 
-These steps install the server, turn on Jira, and add the server to Goose. The
+These steps install the server, turn on Jira, and add the server to your agent. The
 other products are switched on the same way; see [Products](products/index.md).
 
 You need Python 3.14+, [uv](https://docs.astral.sh/uv/), a way to sign in to
@@ -48,12 +48,26 @@ commands such as `sops`.
 
 ## 4. Add the server to your agent
 
+Install the plugin, which brings the server and skills for the [daily
+workflow](workflow.md), then restart the agent. For Claude Code:
+
+```bash
+claude plugin install productivity-agent-tools --marketplace dcode/productivity-agent-tools
+```
+
+For Goose:
+
+```bash
+goose plugin install https://github.com/dcode/productivity-agent-tools.git
+```
+
+Or register this checkout with Goose, then restart Goose:
+
 ```bash
 uv run productivity-agent-tools configure-agent
 ```
 
-This registers the server with Goose; restart Goose to load it. See
-[Agents](agents.md) for the options and for doing it by hand.
+See [Agents](agents.md) for what each way sets up, and for doing it by hand.
 
 Writes stay blocked until you set `dry_run = false` in the config (or pass
 `--no-dry-run`). Keep your agent's tool approval on, so you see each comment or
