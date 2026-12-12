@@ -117,7 +117,7 @@ class SourcedMeeting:
         end: When it ends, time-zone aware.
         series_id: The recurring series it belongs to, or None.
         all_day: True for an all-day event.
-        cancelled: True if it was cancelled.
+        canceled: True if it was canceled.
         response: The user's response: ``Accepted``, ``Declined``, ``Organizer`` ...
         show_as: How it shows the user's time: ``Busy``, ``Free``, ``Tentative`` ...
         organizer: The organizer's name.
@@ -132,7 +132,7 @@ class SourcedMeeting:
     end: datetime.datetime
     series_id: str | None = None
     all_day: bool = False
-    cancelled: bool = False
+    canceled: bool = False
     response: str | None = None
     show_as: str | None = None
     organizer: str | None = None

@@ -91,7 +91,7 @@ class EventSummary(BaseModel):
     show_as: str | None = Field(
         default=None, description="free, tentative, busy, oof, workingElsewhere."
     )
-    is_cancelled: bool | None = Field(default=None, description="True if the event was cancelled.")
+    is_cancelled: bool | None = Field(default=None, description="True if the event was canceled.")
     web_link: str | None = Field(default=None, description="Browser URL to open the event.")
     online_meeting_url: str | None = Field(default=None, description="Join URL, if any.")
     ical_uid: str | None = Field(

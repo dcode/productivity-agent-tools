@@ -45,7 +45,7 @@ theme:
         name: Switch to light mode
   icon:
     repo: fontawesome/brands/github
-  # The logo switches between its light and dark colours with the system setting.
+  # The logo switches between its light and dark colors with the system setting.
   logo: assets/logo.svg
   favicon: assets/logo.svg
 

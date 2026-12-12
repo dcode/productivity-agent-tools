@@ -999,7 +999,7 @@ async def test_commit_builds_have_totals_and_newest_first(
         "successful": 3,
         "failed": 1,
         "in_progress": 2,
-        "cancelled": 0,
+        "canceled": 0,
         "unknown": 0,
     }
     assert (result.returned, result.more_available, result.builds[0].key) == (1, True, "unit")

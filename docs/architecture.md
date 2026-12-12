@@ -64,7 +64,7 @@ works, after a fashion, and every step of it costs tokens:
 | Joins across services | Several calls and the agent's matching | One tool: `jira_get_issue_pull_requests` merges Jira's development panel with Bitbucket's commits |
 | Forms with rules | Submit, read the error, try again | Answers checked against the form, its rules included, before anything is sent |
 | Writes | Sent at once | Blocked until `dry_run` is off; a blocked write returns the request it would send; an identical write within 30 seconds is not sent again |
-| Work that needs no judgement | Done by the agent, in tokens | Done without it: `obsidian_sync` (from a button or cron) and `call` |
+| Work that needs no judgment | Done by the agent, in tokens | Done without it: `obsidian_sync` (from a button or cron) and `call` |
 
 ### An example
 

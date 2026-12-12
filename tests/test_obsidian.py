@@ -40,7 +40,7 @@ due: 2026-11-10
 """
 
 CALL_VENDOR = """---
-title: Call the vendor about licences
+title: Call the vendor about licenses
 tags: ["#task", call]
 status: in-progress
 scheduled: 2026-11-19T09:30
@@ -118,7 +118,7 @@ def test_settings_read_every_key() -> None:
             "tasks_folder": "/Work\\Tasks/",
             "meetings_folder": "",
             "task_tag": "#todo",
-            "done_statuses": ["done", " cancelled "],
+            "done_statuses": ["done", " cancelled "],  # codespell:ignore cancelled
             "default_max_results": 10,
             "dry_run": False,
         }
@@ -126,7 +126,7 @@ def test_settings_read_every_key() -> None:
     assert settings.tasks_folder == "Work/Tasks"
     assert settings.meetings_folder == ""
     assert settings.task_tag == "todo"
-    assert settings.done_statuses == ("done", "cancelled")
+    assert settings.done_statuses == ("done", "cancelled")  # codespell:ignore cancelled
     assert (settings.default_max_results, settings.dry_run) == (10, False)
 
 
@@ -225,20 +225,20 @@ async def test_list_tasks_filters_and_sorts(make_vault: Callable[..., Vault]) ->
     async def titles(**filters: Any) -> list[str]:
         return [task.title for task in (await vault.list_tasks(**filters)).tasks]
 
-    assert await titles() == ["Call the vendor about licences", "Fix login timeout"]
+    assert await titles() == ["Call the vendor about licenses", "Fix login timeout"]
     assert await titles(state="done") == ["Write report"]
     assert await titles(state="all") == [
         "Write report",
-        "Call the vendor about licences",
+        "Call the vendor about licenses",
         "Fix login timeout",
     ]
     assert await titles(scheduled_on="2026-11-19") == [
-        "Call the vendor about licences",
+        "Call the vendor about licenses",
         "Fix login timeout",
     ]
     assert await titles(state="all", due_by="2026-11-15") == ["Write report"]
     assert await titles(project="platform") == ["Fix login timeout"]
-    assert await titles(context="PHONE") == ["Call the vendor about licences"]
+    assert await titles(context="PHONE") == ["Call the vendor about licenses"]
     assert await titles(has_key=" jira ") == ["Fix login timeout"]
     limited = await vault.list_tasks(state="all", max_results=1)
     assert (limited.matched, limited.returned, limited.more_available) == (3, 1, True)
@@ -251,7 +251,7 @@ async def test_another_tag_and_done_status_can_be_configured(
 ) -> None:
     vault = make_vault(task_tag="call", done_statuses=("in-progress",))
     listed = await vault.list_tasks(state="done")
-    assert [task.title for task in listed.tasks] == ["Call the vendor about licences"]
+    assert [task.title for task in listed.tasks] == ["Call the vendor about licenses"]
 
 
 async def test_find_task_by_key_and_by_title(make_vault: Callable[..., Vault]) -> None:

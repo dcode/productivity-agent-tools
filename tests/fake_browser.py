@@ -1,7 +1,7 @@
 """A stand-in browser for tests: speaks the DevTools pipe protocol on descriptors 3 and 4.
 
 Run as the "browser binary" by the tests of ``productivity_agent_tools.browser``. Its
-behaviour is chosen with the FAKE_BROWSER environment variable.
+behavior is chosen with the FAKE_BROWSER environment variable.
 """
 
 import json

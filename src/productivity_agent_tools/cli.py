@@ -346,12 +346,12 @@ async def _call(
         return json.dumps(content, indent=2, ensure_ascii=False)
 
 
-# Result fields worth colouring when a person reads them in a terminal.
+# Result fields worth coloring when a person reads them in a terminal.
 _FIELD_LEXERS: dict[str, str] = {"diff": "diff"}
 
 
 def _show(text: str, field: str | None) -> None:
-    """Print a result, coloured when it is a known kind of text shown in a terminal.
+    """Print a result, colored when it is a known kind of text shown in a terminal.
 
     Piped or redirected output is always the plain text, so scripts and
     agents get exactly what the tool returned.
@@ -576,7 +576,7 @@ def call(
         Parameter(
             name="--field",
             help="Print only this field of the result. Text is printed as written, not as "
-            "JSON, and a diff is coloured when shown in a terminal.",
+            "JSON, and a diff is colored when shown in a terminal.",
         ),
     ] = None,
 ) -> None:

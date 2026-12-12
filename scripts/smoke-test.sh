@@ -8,7 +8,7 @@
 # Some checks feed on earlier ones (a message id from the inbox list, say) and
 # some assert something about a result rather than only that the call worked;
 # both are skipped when what they need is missing. "Observed" checks probe API
-# behaviour that is worth seeing but has no right answer here; they never fail.
+# behavior that is worth seeing but has no right answer here; they never fail.
 #
 # 1. Copy .env.example to .env in the repository root and fill in your values.
 #    .env is ignored by git, so your issue keys and project names stay local.
@@ -198,7 +198,7 @@ expect() {
 
 # observe NAME NEEDED_VALUES -- TOOL [ARGS...]
 #   Like check, but records what happened instead of passing or failing: for API
-#   behaviour that is worth seeing (does it refuse this?) with no right answer.
+#   behavior that is worth seeing (does it refuse this?) with no right answer.
 observe() {
   local name="$1"
   shift

@@ -72,7 +72,7 @@ and turns it into notes:
 |---|---|---|---|
 | Jira (`[jira] tasks_jql`, by default your unresolved issues) | a task note | `jira: ABC-123` | the issue is resolved |
 | Bitbucket (open pull requests where your review is still unapproved) | a task note, "Review: ..." | `bitbucket: PROJ/repo#42` | merged, declined, or you approved it or marked it needs work |
-| Outlook calendar (today and `sync_days_ahead` days after) | a meeting note at your meeting layout, with Agenda, Notes and Action items headings | `ical_uid` | (never; one cancelled, declined or deleted gets `cancelled: true`) |
+| Outlook calendar (today and `sync_days_ahead` days after) | a meeting note at your meeting layout, with Agenda, Notes and Action items headings | `ical_uid` | (never; one canceled, declined or deleted gets `cancelled: true`) |
 
 Run it with no agent at all, by hand, from a button, or in the background
 (see [the daily workflow](../workflow.md#running-the-sync-in-the-background-macos)):
@@ -105,16 +105,16 @@ What makes it safe to run as often as you like:
   `contexts`, the note's text, or anything else you or the agent wrote.
 - **Never deletes.** A resolved issue becomes `status: done` with a
   `completedDate`; one reopened in Jira goes back to its status.
-- **Meetings that leave your calendar are noticed.** A cancelled, declined or
+- **Meetings that leave your calendar are noticed.** A canceled, declined or
   deleted meeting disappears from Outlook's calendar view rather than coming back
   marked, so for each meeting note dated in the sync's days whose meeting did not
   come back, the sync looks a week either side of its day. Found, the meeting
   moved and its note gets the new time; not found, the note gets
   `cancelled: true`. If the calendar cannot be read, nothing is marked. A meeting
-  moved more than a week away is marked cancelled until it comes into range,
+  moved more than a week away is marked canceled until it comes into range,
   when the next sync clears it.
 - **Not everything gets a note.** Finished tasks, and meetings you declined,
-  that show you as free, that are all-day, or that were cancelled, get no new
+  that show you as free, that are all-day, or that were canceled, get no new
   note (an existing note is still updated). The report counts them.
 - **Possible duplicates are flagged.** A new synced task whose title is close to
   a task you made by hand is made anyway (its key is authoritative), and the

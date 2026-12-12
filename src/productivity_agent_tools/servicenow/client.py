@@ -422,7 +422,7 @@ class ServiceNow:
         """List the request items the user is requested for or opened, newest first.
 
         Args:
-            include_closed: Also list closed, completed and cancelled items.
+            include_closed: Also list closed, completed and canceled items.
             max_results: Most items to return.
 
         Returns:
@@ -476,7 +476,7 @@ class ServiceNow:
         """List incidents the user is the caller of or opened, newest first.
 
         Args:
-            include_closed: Also list resolved, closed and cancelled incidents.
+            include_closed: Also list resolved, closed and canceled incidents.
             max_results: Most incidents to return.
 
         Returns:

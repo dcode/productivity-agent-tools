@@ -51,7 +51,9 @@ class TestResults(BaseModel):
 class BuildStatus(BaseModel):
     """One build result a CI server reported for a commit."""
 
-    state: str = Field(description="SUCCESSFUL, FAILED, INPROGRESS, CANCELLED or UNKNOWN.")
+    state: str = Field(
+        description="SUCCESSFUL, FAILED, INPROGRESS, CANCELLED or UNKNOWN."  # codespell:ignore
+    )
     name: str | None = Field(default=None, description="Build name, or its key when unnamed.")
     key: str | None = Field(default=None, description="Build key, unique per commit.")
     url: str | None = Field(default=None, description="Link to the build on the CI server.")
@@ -69,7 +71,7 @@ class BuildCounts(BaseModel):
     successful: int = Field(default=0, description="Builds that passed.")
     failed: int = Field(default=0, description="Builds that failed.")
     in_progress: int = Field(default=0, description="Builds still running.")
-    cancelled: int = Field(default=0, description="Builds that were stopped.")
+    canceled: int = Field(default=0, description="Builds that were stopped.")
     unknown: int = Field(default=0, description="Builds in no known state.")
 
 
@@ -127,7 +129,8 @@ class Deployment(BaseModel):
     description: str | None = Field(default=None, description="Deployment description.")
     sequence_number: int | None = Field(default=None, description="Run number of this deployment.")
     state: str = Field(
-        description="PENDING, IN_PROGRESS, SUCCESSFUL, FAILED, CANCELLED, ROLLED_BACK or UNKNOWN."
+        description="PENDING, IN_PROGRESS, SUCCESSFUL, FAILED, "
+        "CANCELLED, ROLLED_BACK or UNKNOWN."  # codespell:ignore cancelled
     )
     environment: DeploymentEnvironment | None = Field(
         default=None, description="Where it was deployed."

@@ -8,7 +8,7 @@ page.json is the output of:
     productivity-agent-tools call confluence_get_page page_id=<id> max_chars=5000
 
 The text to find is taken from that file exactly as the server sent it, so nothing
-is retyped. Fill in ANSWERS below first. Leave an answer as "" to keep its grey hint.
+is retyped. Fill in ANSWERS below first. Leave an answer as "" to keep its gray hint.
 Write plain text: &, < and > are escaped for you.
 """
 

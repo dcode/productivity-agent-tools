@@ -42,7 +42,12 @@ is also an Agent Plugins package that Claude Code and Goose install from GitHub.
 - Add dependencies with `uv add` / `uv add --dev`; never edit `uv.lock` by hand.
 
 - Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `build:`,
-  `ci:`). American English in new text.
+  `ci:`).
+
+- American English, enforced by codespell (`en-GB_to_en-US` plus `.codespell-en-us.txt`).
+  Never respell a value read from or written to an outside system (a note property, an API
+  state or key, a TaskNotes status): mark its line `# codespell:ignore <word>`, or add a
+  word that is only ever such a value to `--ignore-words-list` with a comment.
 
 - Never commit secrets, real hostnames, account details, or anything that names the
   organization this runs in; describe the environment in generic terms, and keep real

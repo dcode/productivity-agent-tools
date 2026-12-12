@@ -224,7 +224,7 @@ def register_servicenow_tools(
         reported twice.
 
         Args:
-            include_closed: Also list resolved, closed and cancelled incidents.
+            include_closed: Also list resolved, closed and canceled incidents.
             max_results: Most incidents to return.
         """
         rows = await servicenow.my_incidents(include_closed=include_closed, max_results=max_results)
@@ -462,7 +462,7 @@ def register_servicenow_tools(
         requested twice.
 
         Args:
-            include_closed: Also list closed, completed and cancelled items.
+            include_closed: Also list closed, completed and canceled items.
             max_results: Most items to return.
         """
         rows = await servicenow.my_request_items(
