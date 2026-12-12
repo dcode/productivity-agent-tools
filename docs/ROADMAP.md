@@ -7,7 +7,7 @@ Last updated: 2026-12-12.
 
 ## Where things stand
 
-- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, 2026-12-12).
+- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, PR #29, 2026-12-12).
   Start here.** Asked for on 2026-12-12: make the repo installable as a plugin for Goose
   and Claude; then (same day) prefer the Agent Plugins format to `.goose-plugin/`, and
   follow the pre-commit checks and AGENTS.md of github.com/dcode/skills. The repository
