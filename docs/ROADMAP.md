@@ -36,7 +36,8 @@ Last updated: 2026-12-12.
     `scripts/check_plugin_manifests.py` and `scripts/validate_skills.py`.
     `tests/test_plugins.py` also checks the version against `__version__`, runs the
     `.mcp.json` script with a stand-in `uv` as each agent would, and checks the skills
-    match the recipes. New `AGENTS.md` (with `CLAUDE.md` importing it).
+    match the recipes. New `AGENTS.md`; no `CLAUDE.md`, since Claude Code reads
+    `AGENTS.md` when there is none (user, 2026-12-12).
   - **Not adopted: codespell (American English).** It finds 109 British spellings (63
     "cancelled", also behaviour, colour, licence...). Some are likely values from outside
     APIs (TaskNotes, Graph, ServiceNow) that must not change, so it needs its own change
