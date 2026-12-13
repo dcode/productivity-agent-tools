@@ -3,12 +3,12 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-13.
 
 ## Where things stand
 
-- **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, on top of
-  the plugin branch, 2026-12-12).** The hook and `.codespell-en-us.txt` from dcode/skills
+- **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, 2026-12-12;
+  rebased on `main` 2026-12-13).** The hook and `.codespell-en-us.txt` from dcode/skills
   (`uv.lock` and the dictionary excluded). Prose, comments, docstrings, report text and
   test fixtures were respelled (behavior, color, license, recognized, favor, judgment,
   gray, honors, fulfills, modeled, and "canceled" in prose).
@@ -21,8 +21,10 @@ Last updated: 2026-12-12.
   - **Renamed (ours):** the `SourcedMeeting` field and the Bitbucket build count in
     `bitbucket_get_commit_builds`' result `counts` are now `canceled` (the latter is a
     change agents see; no recipe or skill used it).
-  - **Open:** whether to merge this with the plugin branch or after it.
-- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, 2026-12-12).
+  - **Merge:** the user chose to merge it together with the plugin (2026-12-13), but the
+    plugin had already been squash-merged as PR #29, so this branch was rebased on
+    `main` and goes in as its own change after it.
+- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, PR #29, 2026-12-12).
   Start here.** Asked for on 2026-12-12: make the repo installable as a plugin for Goose
   and Claude; then (same day) prefer the Agent Plugins format to `.goose-plugin/`, and
   follow the pre-commit checks and AGENTS.md of github.com/dcode/skills. The repository
@@ -51,7 +53,8 @@ Last updated: 2026-12-12.
     `scripts/check_plugin_manifests.py` and `scripts/validate_skills.py`.
     `tests/test_plugins.py` also checks the version against `__version__`, runs the
     `.mcp.json` script with a stand-in `uv` as each agent would, and checks the skills
-    match the recipes. New `AGENTS.md` (with `CLAUDE.md` importing it).
+    match the recipes. New `AGENTS.md`; no `CLAUDE.md`, since Claude Code reads
+    `AGENTS.md` when there is none (user, 2026-12-12).
   - **codespell (American English): done separately** on branch
     `claude/upbeat-goldberg-qr9s94` (see the entry above), which sorts prose from values
     that outside systems define.
