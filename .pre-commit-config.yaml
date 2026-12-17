@@ -12,6 +12,27 @@ repos:
       - id: check-added-large-files
       - id: check-executables-have-shebangs
 
+  # American English only, as in dcode/skills: codespell's en-GB_to_en-US list plus
+  # .codespell-en-us.txt for the words it lacks. Words from outside systems keep the
+  # spelling those systems use:
+  #   - A word that is only ever such a value goes in --ignore-words-list (none yet).
+  #   - "cancelled" is also prose, so code that reads or writes it (the Obsidian meeting
+  #     property, Bitbucket's build state and stats key, TaskNotes statuses) carries
+  #     `# codespell:ignore cancelled`, and --ignore-regex skips the word, in any case,
+  #     where Markdown and docstrings show it alone as code (`cancelled`, ``cancelled: true``).
+  - repo: https://github.com/codespell-project/codespell
+    rev: v2.4.3
+    hooks:
+      - id: codespell
+        name: codespell (American English spelling)
+        args:
+          - --builtin=en-GB_to_en-US
+          - --dictionary=-
+          - --dictionary=.codespell-en-us.txt
+          - --ignore-words-list=
+          - "--ignore-regex=`+(?i:cancelled)(: true)?`+"
+        exclude: ^(uv\.lock|\.codespell-en-us\.txt)$
+
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Keep in step with ruff in uv.lock, so the hook and `uv run ruff` agree.
     rev: v0.17.6

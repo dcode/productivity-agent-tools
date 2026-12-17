@@ -3,10 +3,27 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-17.
 
 ## Where things stand
 
+- **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, PR #31, 2026-12-12;
+  rebased on `main` 2026-12-13).** The hook and `.codespell-en-us.txt` from dcode/skills
+  (`uv.lock` and the dictionary excluded). Prose, comments, docstrings, report text and
+  test fixtures were respelled (behavior, color, license, recognized, favor, judgment,
+  gray, honors, fulfills, modeled, and "canceled" in prose).
+  - **Kept as their systems spell them:** the meeting note property `cancelled` (now
+    `CANCELED_PROPERTY` in `obsidian/sync.py`; tests still use the literal), Bitbucket's
+    `CANCELLED` build state and `cancelled` stats key, Graph's `IsCancelled` (codespell
+    does not flag it), and TaskNotes statuses in tests. These lines carry
+    `# codespell:ignore cancelled`; the hook's `--ignore-regex` skips the word where
+    Markdown and docstrings show it alone as code. `--ignore-words-list` is empty.
+  - **Renamed (ours):** the `SourcedMeeting` field and the Bitbucket build count in
+    `bitbucket_get_commit_builds`' result `counts` are now `canceled` (the latter is a
+    change agents see; no recipe or skill used it).
+  - **Merge:** the user chose to merge it together with the plugin (2026-12-13), but the
+    plugin had already been squash-merged as PR #29, so this branch was rebased on
+    `main` and goes in as its own change after it.
 - **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, PR #29, 2026-12-12).
   Start here.** Asked for on 2026-12-12: make the repo installable as a plugin for Goose
   and Claude; then (same day) prefer the Agent Plugins format to `.goose-plugin/`, and
@@ -38,10 +55,9 @@ Last updated: 2026-12-12.
     `.mcp.json` script with a stand-in `uv` as each agent would, and checks the skills
     match the recipes. New `AGENTS.md`; no `CLAUDE.md`, since Claude Code reads
     `AGENTS.md` when there is none (user, 2026-12-12).
-  - **Not adopted: codespell (American English).** It finds 109 British spellings (63
-    "cancelled", also behaviour, colour, licence...). Some are likely values from outside
-    APIs (TaskNotes, Graph, ServiceNow) that must not change, so it needs its own change
-    that sorts prose from data. **Open: the user to decide whether to do that next.**
+  - **codespell (American English): done separately** on branch
+    `claude/upbeat-goldberg-qr9s94` (see the entry above), which sorts prose from values
+    that outside systems define.
   - **Checked here (cloud session, Obsidian-only config, throwaway homes):** `claude plugin
     validate .` passes; a local `claude plugin install` lists 3 skills and the server, and
     `claude mcp list` reports it Connected with the venv in the plugin's data folder.
@@ -90,7 +106,7 @@ Last updated: 2026-12-12.
     with `uv.lock` by hand when Dependabot moves ruff.
 - **Release workflow fix (branch `claude/release-dispatch-latest`, 2026-11-27).** The
   `v0.11.0` release never published: its macOS test job was never given a runner by
-  GitHub and was cancelled after 15 minutes, so the publish job was skipped (not a bug
+  GitHub and was canceled after 15 minutes, so the publish job was skipped (not a bug
   here; `v0.12.0` released normally the next day). The Pages failures before 2026-11-24
   were Pages being off; the docs have deployed since it was turned on.
   - **Changed:** `release.yml` can be started by hand with an existing tag
@@ -105,7 +121,7 @@ Last updated: 2026-12-12.
   as the repo icon and in the docs, review all the docs, add an architecture page (token
   use, agent versus a naïve implementation) and a contributing guide with a plugin
   example.
-  - **Logo:** `docs/assets/logo.svg` (the user's SVG with a `<title>`; it switches colours
+  - **Logo:** `docs/assets/logo.svg` (the user's SVG with a `<title>`; it switches colors
     with `prefers-color-scheme`), the site's logo and favicon (header now white in light
     mode so it reads), and the README. `docs/assets/social-preview.png` (1280×640) is
     for GitHub's Settings → Social preview, which only the user can upload.
@@ -246,7 +262,7 @@ Last updated: 2026-12-12.
     (default "Create an incident", or a `sys_id`). DESIGN.md, Write safety, has why.
   - **How it got here, all on 2026-11-23:**
     1. The first version wrote the `incident` table directly. A real create
-       (`INC0162364`, since cancelled) was accepted, but the record had no site,
+       (`INC0162364`, since canceled) was accepted, but the record had no site,
        network connection or contact phone, and came back with category "Software".
     2. The second required a category, checked against `sys_choice`. The smoke run
        showed `sys_choice` returns no rows to the user (`{"result": []}`, no error),
@@ -337,7 +353,7 @@ Last updated: 2026-12-12.
     them as a list (`at`, `author`, `kind`, `body`), split at the header lines
     (`servicenow/journal.py`), since a comment can hold blank lines.
   - **Real create through the form: done (user, 2026-11-23).** A `--no-dry-run`
-    create succeeded and was cancelled; comments read back and split cleanly.
+    create succeeded and was canceled; comments read back and split cleanly.
   - **Subcategory depends on category (user, 2026-11-23, sanitized HAR):** no request
     is made when the category changes. The form's four UI policies come in the page
     answer (`sc_cat_item.policy`) as data: Subcategory shown and required only for
@@ -454,7 +470,7 @@ Last updated: 2026-12-12.
     names its note the same way. And `docs/index.md` lists Obsidian in its product table.
   - **Second live run (2026-11-19):** a real sync worked and was idempotent on the user's
     data; renaming a meeting note's file changed nothing on the next sync. **Gap found:**
-    cancelling a meeting in Outlook did not reach its note, because the meeting leaves
+    canceling a meeting in Outlook did not reach its note, because the meeting leaves
     `calendarview` (the user's diagnosis). Fixed the same day: notes dated in the window
     whose meeting did not come back are looked for a week either side, and marked
     `cancelled: true` when not found. **To re-check:** cancel (or decline) a meeting that
@@ -481,8 +497,8 @@ Last updated: 2026-12-12.
     carries its `break_minutes`. **To check on the laptop:** plan a day from the chat pane and see
     25-minute blocks, and estimated tasks capped at 50, around the meetings.
   - **Third live run (2026-11-20, user):** the sync pulls tasks and is idempotent; planning
-    over ACP works; the calendar smoke check passes after the `iCalUId` fix; a cancelled
-    meeting's note was marked cancelled; the plan used the time-block rules. The launchd
+    over ACP works; the calendar smoke check passes after the `iCalUId` fix; a canceled
+    meeting's note was marked canceled; the plan used the time-block rules. The launchd
     agent cannot be run on the work laptop (not allowed there), but `contrib/macos/sync.sh`
     run by hand works, so the button route is the one to use there. **Bug found and fixed:**
     a task marked done in TaskNotes was reopened by the next sync (Jira still said in
@@ -613,7 +629,7 @@ Last updated: 2026-12-12.
   **Smoke test covers Outlook and ServiceNow (2026-11-18):** `scripts/smoke-test.sh` now
   runs every Outlook tool and `servicenow_status`, chaining real values (an inbox
   message's `InternetMessageId` is looked up again, PascalCase and camelCase; page 2 is
-  checked against page 1), asserts results with `expect`, and can record API behaviour
+  checked against page 1), asserts results with `expect`, and can record API behavior
   with no right answer as "observed" (`observe`; none left after 2026-11-19). New `.env`
   value:
   `OUTLOOK_SEARCH`. **Run on the work laptop (2026-11-19): every check passed**, with the
@@ -737,7 +753,7 @@ chance comes up and tick it here.
 - [ ] ~~Bitbucket build results~~: cannot be checked here, no CI server reports builds
 - [ ] A moved or renamed file in `bitbucket_get_pull_request_changes`
 - [ ] `bitbucket_search_code`, once the server's search index stops returning 503
-- [ ] `call --field` colouring, viewed in a real terminal
+- [ ] `call --field` coloring, viewed in a real terminal
 - [ ] The new Bitbucket reads, through `scripts/smoke-test.sh` (fill in the new placeholders):
   - [ ] `bitbucket_get_pull_request_merge_status` on an **open** pull request blocked by a
         check (a merged one now gives the `note`, confirmed)
@@ -801,7 +817,7 @@ chance comes up and tick it here.
   - [x] The dry-run Epic create finds the Epic Name field on 11.3.12
   - [ ] `jira_get_create_fields project=<KEY> issue_type=Epic` lists an Epic Name field,
         and for a story type an Epic Link and Story Points field (if not, paste the output:
-        the fields are recognised by their custom type key)
+        the fields are recognized by their custom type key)
   - [ ] `jira_get_issue` on an issue that is in an epic shows `epic`; on an epic shows
         `epic_name`
   - [x] One real epic created (2026-11-13)
@@ -835,7 +851,7 @@ chance comes up and tick it here.
   - [x] The smoke test's incident checks: list, get, and the dry-run create show you
         as the caller (2026-11-23)
   - [x] One real `servicenow_create_incident`: accepted, `INC0162364`, read back with
-        `servicenow_get_incident`, cancelled by the user (2026-11-23)
+        `servicenow_get_incident`, canceled by the user (2026-11-23)
   - [x] `sys_choice` is readable: no, it returns no rows (2026-11-23), so the create
         submits the portal's form instead
   - [ ] `servicenow_get_incident_form` reads the form, and a real create through it
@@ -957,7 +973,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   an immutable event id), the token needs a local state store and handling for expiry,
   and the calendar is still on the Outlook REST v2.0 stopgap. The sync instead looks a
   week either side for meetings that left the window; its one gap is a meeting moved more
-  than 7 days away, marked cancelled until it comes back into range. **Middle step if
+  than 7 days away, marked canceled until it comes back into range. **Middle step if
   that gap matters:** keep `event_id` (with `Prefer: IdType="ImmutableId"`) in each
   meeting note and check a missing one with `GET /me/events/{id}` (404 means deleted).
   **Plan:** delta for calendar and mail together when moving to Graph, with one shared
@@ -994,7 +1010,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   **The hard part is instancing the tool names, not auth.** `register_tools` hardcodes tool
   names (`outlook_mail_list_messages`), and `build_server`/config assume one client per
   product name. Multi-account needs distinct prefixes the agent can address unambiguously
-  (`outlook_mail_a365_*` vs `outlook_mail_my365_*` — favoured over an `account=` arg on
+  (`outlook_mail_a365_*` vs `outlook_mail_my365_*` — favored over an `account=` arg on
   every tool, for agent clarity and write safety), which means `register_tools` must take a
   prefix and config must gain an instance dimension. That touches every product. The entry
   point stays one singular `Product`; instancing is a runtime/config concern layered on top.
@@ -1003,7 +1019,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   tool-naming choice is costly to change later):
   - Config syntax: `groups = ["a365", "my365"]` on a single `[outlook_mail]` table (one
     instance per group, backward-compatible: omit or `group = "x"` = single instance)
-    vs. array-of-tables `[[outlook_mail]]`. Favour the list — avoids array-of-tables and
+    vs. array-of-tables `[[outlook_mail]]`. Favor the list — avoids array-of-tables and
     keeps the single-instance case a plain `[product]` table.
   - Tool-prefix derivation: from the group/instance name? Must be prefix-safe.
   - Per-instance `login` and keychain naming; `doctor` and `status` per instance.
@@ -1152,7 +1168,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
   1. ~~**The OAuth seam.**~~ **Done**, on `main`, shared with
      ServiceNow: the adapter is given a `HeaderProvider` (async, returns the authentication
      headers) instead of a static `token: str`. The Atlassian adapter's PAT is wrapped in
-     `bearer_token`, so Jira, Bitbucket and Confluence do not change in behaviour.
+     `bearer_token`, so Jira, Bitbucket and Confluence do not change in behavior.
   2. **`MicrosoftGraphClient` adapter:** MSAL, auth-code + PKCE primary with a device-code
      fallback, configurable `client_id`/`tenant` (defaulting to the public client), token
      cache persisted via `keyring` under token name `microsoft`; a `login microsoft` CLI
@@ -1165,7 +1181,7 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      approved and trusted.
   Open design point **(resolved 2026-11-15)**: one `microsoft` product with many tools, or
   several products (`outlook_calendar`, `outlook_mail`, ...) sharing a `microsoft` token.
-  Went with **several products sharing the token** (favoured; mirrors the planned GitLab
+  Went with **several products sharing the token** (favored; mirrors the planned GitLab
   split), and already implemented that way for the Outlook REST stopgap. When the Graph
   path is built, reuse the same two products and swap only the adapter/credential. The
   shared-token machinery (`cli._open_server` resolving a token name once) is in place.
@@ -1238,12 +1254,12 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      (2026-11-14), on `main`:**
      `credentials.py` with `HeaderProvider`, `Credential`, `CredentialResolver`,
      `bearer_token` and `personal_access_token`; `Product.resolve_credential`; the adapter
-     asks for headers before every request. No behaviour change for the Atlassian products.
+     asks for headers before every request. No behavior change for the Atlassian products.
 
   2. ~~**`ServiceNowClient` adapter and `login servicenow`**~~ **Done (2026-11-14), on
      `main`.** What was built:
      - `transport.py`: `HttpAdapter`, the machinery every adapter shares, split out of
-       `AtlassianClient` with no change in its behaviour.
+       `AtlassianClient` with no change in its behavior.
      - `servicenow/http.py`: `ServiceNowClient`. A 401, a redirect, or an answer served to
        a guest (`x-is-logged-in: false`) each become "the session has expired, run
        `login servicenow`".

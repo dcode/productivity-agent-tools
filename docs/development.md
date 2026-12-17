@@ -135,6 +135,11 @@ last two as well, checks the version against `__version__`, and runs the `.mcp.j
 script as each agent would. `skills/` is left out of rumdl so the files stay exactly as
 written. Check the Claude Code side with `claude plugin validate .`.
 
+Also as in dcode/skills, codespell enforces American English, with
+`.codespell-en-us.txt` (copied from there) for words its `en-GB_to_en-US` list
+lacks. A spelling that comes from an outside system and must not change gets
+`# codespell:ignore <word>` on its line; see DESIGN.md, Tooling and code style.
+
 ## Continuous integration
 
 GitHub Actions runs on every pull request and on every push to `main`:
@@ -172,7 +177,7 @@ CI suite, and publishes a GitHub release with the sdist and wheel attached and
 generated release notes. It does not publish to PyPI. A release is marked Latest
 only when its tag is the newest version tag.
 
-If a tag's release run fails or is cancelled for a reason outside the code (a runner
+If a tag's release run fails or is canceled for a reason outside the code (a runner
 that never started, say), publish the tag that is already pushed by starting the
 workflow by hand from `main`. That tests, builds and publishes the tag's code with the
 current workflow; re-running the old run would replay the workflow as it was at the tag.

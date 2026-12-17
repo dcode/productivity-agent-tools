@@ -107,7 +107,7 @@ class Replacement(BaseModel):
 
     find: str = Field(
         description="Text to find, copied exactly from the body confluence_get_page returned. "
-        "It must occur exactly once; include neighbouring markup to make it unique."
+        "It must occur exactly once; include neighboring markup to make it unique."
     )
     replace: str = Field(
         description="Storage-format text to put in its place (escape & as &amp; and < as "

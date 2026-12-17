@@ -47,7 +47,7 @@ and do not paste it anywhere but here.
     uv run python scripts/ms_graph_token_probe.py --token-file .secrets/graph.jwt
 
 The token may instead be handed in via the GRAPH_TOKEN environment variable.
-No third-party packages are needed; it is urllib only, and honours HTTPS_PROXY
+No third-party packages are needed; it is urllib only, and honors HTTPS_PROXY
 and SSL_CERT_FILE / --ca-bundle if your environment sets them.
 """
 

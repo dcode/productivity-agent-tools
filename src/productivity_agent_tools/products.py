@@ -1,4 +1,4 @@
-"""The contract a product module fulfils, and the lookup that finds the installed ones.
+"""The contract a product module fulfills, and the lookup that finds the installed ones.
 
 A *product* is one service the server can talk to, such as Jira or Bitbucket.
 Each is a package that exposes a ``Product`` object and names it under the

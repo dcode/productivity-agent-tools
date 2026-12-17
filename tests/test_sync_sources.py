@@ -279,7 +279,7 @@ async def test_the_calendar_offers_meetings_with_their_keys() -> None:
     assert [meeting.ical_uid for meeting in meetings] == ["u1", "u2"]
     first, second = meetings
     assert first.start == datetime.datetime(2026, 11, 19, 14, tzinfo=datetime.UTC)
-    assert (first.series_id, first.cancelled, first.response, first.show_as) == (
+    assert (first.series_id, first.canceled, first.response, first.show_as) == (
         "s1",
         True,
         "Accepted",

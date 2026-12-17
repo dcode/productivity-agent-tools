@@ -58,7 +58,7 @@ obey `dry_run`, so add `--no-dry-run` to send a change for real.
 
 `--field NAME` prints one field of the result on its own. Text comes out as
 written instead of as JSON, so a diff reads as a diff, and in a terminal it is
-coloured (piped output stays plain):
+colored (piped output stays plain):
 
 ```bash
 uv run productivity-agent-tools call bitbucket_get_pull_request_diff \

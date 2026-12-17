@@ -191,7 +191,7 @@ def apply_replacements(body: str, replacements: Sequence[tuple[str, str]]) -> st
             + "; ".join(problems)
             + ". Each 'find' must be copied exactly from the body confluence_get_page "
             "returns (read it with max_chars high enough to see all of it) and occur exactly "
-            "once; add neighbouring markup to make it unique."
+            "once; add neighboring markup to make it unique."
         )
     edited = body
     for find, replace in replacements:

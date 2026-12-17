@@ -1131,7 +1131,7 @@ class BitbucketClient:
                 successful=number(stats, "successful") or 0,
                 failed=number(stats, "failed") or 0,
                 in_progress=number(stats, "inProgress") or 0,
-                cancelled=number(stats, "cancelled") or 0,
+                canceled=number(stats, "cancelled") or 0,  # codespell:ignore cancelled
                 unknown=number(stats, "unknown") or 0,
             ),
             returned=len(builds),

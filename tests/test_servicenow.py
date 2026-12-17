@@ -168,7 +168,7 @@ def select(name: str, label: str, *choices: tuple[str, str], mandatory: bool = T
     }
 
 
-# Modelled on the work instance's "Create an incident" form (2026-11-23).
+# Modeled on the work instance's "Create an incident" form (2026-11-23).
 FORM: dict = {
     "sys_id": FORM_ID,
     "name": "Create an incident",
@@ -1116,8 +1116,8 @@ async def test_a_submission_without_a_record_in_the_answer_still_reports(
             r"'Printers' is not a choice for 'Category'\. Choices: Software; Network\.",
         ),
         (
-            {"Colour": "red"},
-            r"'Colour' is not a question on 'Create an incident'\. Questions: contact_phone, ",
+            {"Color": "red"},
+            r"'Color' is not a question on 'Create an incident'\. Questions: contact_phone, ",
         ),
         ({"Site": ""}, r"requires answers to: u_site \(Site\)\. .*Nothing was sent\."),
     ],
@@ -1231,8 +1231,8 @@ async def test_a_lookup_answer_given_by_name_is_looked_up(instance: FakeServiceN
 
 
 async def test_only_lookup_answers_are_looked_up(instance: FakeServiceNow) -> None:
-    with pytest.raises(ToolError, match="'Colour' is not a question"):
-        await call(instance, "servicenow_create_incident", {"answers": ANSWERS | {"Colour": "x"}})
+    with pytest.raises(ToolError, match="'Color' is not a question"):
+        await call(instance, "servicenow_create_incident", {"answers": ANSWERS | {"Color": "x"}})
     await call(
         instance, "servicenow_create_incident", {"answers": ANSWERS | {"Site": SITE_ID, "Room": ""}}
     )

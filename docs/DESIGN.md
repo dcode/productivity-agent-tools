@@ -188,7 +188,7 @@ keeps writes behind a dry-run switch that is on by default.
 51. As a user, I want `call <tool> name=value ...` to run any tool without an agent and print
     JSON, typed from the tool's schema and obeying `dry_run`, so that I can test against real
     servers without spending model credits. With no tool name, it lists the tools.
-52. As a user, I want `call --field NAME` to print one field as written, with a diff coloured
+52. As a user, I want `call --field NAME` to print one field as written, with a diff colored
     only when stdout is a terminal, so that a diff reads as a diff and agents and pipes stay
     plain.
 53. As a user, I want `scripts/smoke-test.sh` to run every tool once through `call`, skipping
@@ -311,7 +311,7 @@ keeps writes behind a dry-run switch that is on by default.
     where `peer` returns the first. Chosen over an `Integration` per pair
     (`jira_obsidian`, `calendar_obsidian`, ...), which would grow with every source; a
     new source (ServiceNow requests, GitLab) joins by implementing the protocol. This also
-    settles the open question about code hosts in favour of capabilities.
+    settles the open question about code hosts in favor of capabilities.
 - A config table that names no installed product is an error, so a typo does not
   silently switch a product off.
 - Development happens on a separate machine. Code reaches the work laptop through GitHub, and
@@ -572,9 +572,9 @@ keeps writes behind a dry-run switch that is on by default.
   a custom field, refuses the create with the field names listed. A sub-task type needs a
   parent and any other type must not have one.
 - **Jira Software's fields** (Epic Name, Epic Link, Story Points) are custom fields whose
-  ids differ on every server. They are recognised by the custom type key in the screen
+  ids differ on every server. They are recognized by the custom type key in the screen
   metadata (`...:gh-epic-label`, `...:gh-epic-link`); Story Points is a plain number
-  field, so it is recognised by name ("Story Points" or "Story Point Estimate") on a custom
+  field, so it is recognized by name ("Story Points" or "Story Point Estimate") on a custom
   field. The tools take `epic_name`, `epic` (an issue key; "none" clears it) and
   `story_points` (a negative number clears it) and check each against the screen like any
   other field. A create that lacks only these says which parameter to pass. For reading,
@@ -877,10 +877,10 @@ keeps writes behind a dry-run switch that is on by default.
   removes the property, so a due date dropped in Jira goes. Vault tasks that are open
   but no longer listed are looked up with `tasks_by_key` and closed when finished; ones
   the source cannot find are left alone. No new note for a finished task, or for a
-  meeting that is cancelled, all-day, declined or shown as free (counted as `ignored`).
+  meeting that is canceled, all-day, declined or shown as free (counted as `ignored`).
   A meeting that moves keeps its note and path. Two notes with one key are reported and
   not touched. **Meetings that leave the calendar (2026-11-19, from the live run):** a
-  cancelled, declined or deleted meeting drops out of `calendarview` instead of coming
+  canceled, declined or deleted meeting drops out of `calendarview` instead of coming
   back with `IsCancelled`, so its note was never revisited. Now each meeting note dated in
   the window whose key did not come back is looked for in a second `calendarview` a week
   either side of its day (`LOOKAROUND_DAYS`): found, it moved; not found, `cancelled: true`.
@@ -988,7 +988,15 @@ keeps writes behind a dry-run switch that is on by default.
 - pytest with branch coverage and a 100% floor (90% until 2026-11-24). hatch scripts: `hatch test`,
   `hatch fmt`, `hatch run types`, `hatch run hooks`, `hatch run check`, `hatch run doctor`,
   `hatch build`.
-- American English everywhere. Conventional-commit messages.
+- American English everywhere, checked by codespell in pre-commit as in dcode/skills
+  (`en-GB_to_en-US` plus `.codespell-en-us.txt`). Values from outside keep the spelling
+  their system uses, because the code compares or writes them: the meeting note property
+  `cancelled` (notes already hold it; `CANCELED_PROPERTY` in the sync), Bitbucket's
+  `CANCELLED` state and `cancelled` stats key, and TaskNotes statuses. Such a line carries
+  `# codespell:ignore cancelled`; Markdown and docstrings show these values alone as code,
+  which the hook's `--ignore-regex` skips. A word that is only ever an outside value would go in
+  `--ignore-words-list` (none yet). Our own names use the American spelling
+  (`SourcedMeeting.canceled`, Bitbucket's `counts.canceled`). Conventional-commit messages.
 - GitHub Actions: pre-commit job, test job on Linux and macOS, build job that installs the
   wheel into a clean environment. A `v*` tag publishes a GitHub release (not to PyPI) after
   checking that the tag matches `__version__`. Dependabot runs weekly for Actions and Python.
@@ -1078,7 +1086,7 @@ Designed for but deferred. [ROADMAP.md](ROADMAP.md) has the ordered backlog and 
     awaiting review) and the Outlook calendar implement them, and `obsidian_sync` collects
     every peer offering each, through a new `ToolContext.peers_of(kind)`. A later source
     (ServiceNow requests, GitLab) joins by implementing the protocol. This also answers the
-    open question about code hosts in favour of capabilities.
+    open question about code hosts in favor of capabilities.
   - **No new CLI command:** `call obsidian_sync` runs the sync with no agent and no model
     credits; the agent's recipes (plan the day, prepare a meeting, wrap up) use the same
     tools.

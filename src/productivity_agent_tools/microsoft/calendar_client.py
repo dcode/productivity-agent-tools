@@ -208,7 +208,7 @@ class OutlookCalendarClient:
                     end=finishes,
                     series_id=event.series_master_id,
                     all_day=bool(event.is_all_day),
-                    cancelled=bool(event.is_cancelled),
+                    canceled=bool(event.is_cancelled),
                     response=event.response,
                     show_as=event.show_as,
                     organizer=event.organizer.name if event.organizer else None,

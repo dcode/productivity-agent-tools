@@ -550,9 +550,9 @@ def test_diff_field_is_coloured_only_in_a_terminal(
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setenv("FORCE_COLOR", "1")
     cli._show(diff, "diff")
-    coloured = capsys.readouterr().out
-    assert "\x1b[" in coloured
-    assert "+new" in coloured
+    colored = capsys.readouterr().out
+    assert "\x1b[" in colored
+    assert "+new" in colored
     cli._show("plain", "title")
     assert capsys.readouterr().out == "plain\n"
 

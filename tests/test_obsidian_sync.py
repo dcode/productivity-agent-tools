@@ -25,6 +25,8 @@ from productivity_agent_tools.products import ToolContext
 
 DAY = datetime.date(2026, 11, 19)
 UTC = datetime.UTC
+# A meeting note already marked gone, with the property spelled as notes hold it.
+MARKED_GONE = "cancelled: true\n"  # codespell:ignore cancelled
 
 
 class FakeTasks:
@@ -201,10 +203,10 @@ def _sources() -> tuple[FakeTasks, FakeTasks, FakeCalendar]:
             ),
             meeting("m6", 16, title="Design review: auth"),
             meeting("m3", 17, response="Declined"),
-            meeting("m4", 18, title="Retro", cancelled=True),
+            meeting("m4", 18, title="Retro", canceled=True),
             meeting("m5", 0, all_day=True),
             meeting("m7", 19, show_as="Free"),
-            meeting("m8", 20, cancelled=True),
+            meeting("m8", 20, canceled=True),
         ]
     )
     return jira, bitbucket, calendar
@@ -300,7 +302,7 @@ async def test_a_sync_makes_each_note_once_and_keeps_it_current(
         "ical_uid": "m2",
     }
     assert (vault_dir / design).read_text().endswith("---\n\n" + MEETING_BODY)
-    assert _props(vault_dir, "Meetings/Retro.md")["cancelled"] is True
+    assert _props(vault_dir, "Meetings/Retro.md")["cancelled"] is True  # codespell:ignore cancelled
     for skipped in ("m3", "m5", "m7", "m8"):
         assert f"ical_uid:{skipped}" not in by_key
     assert (report.unchanged, report.ignored) == (0, 4)
@@ -502,7 +504,7 @@ async def test_a_meeting_gone_from_the_calendar_is_marked_cancelled(
 ) -> None:
     gone = _meeting_note(vault_dir, "Gone", "g1", "2026-11-19")
     moved = _meeting_note(vault_dir, "Moved", "mv", "2026-11-20")
-    _meeting_note(vault_dir, "Done before", "old", "2026-11-19", "cancelled: true\n")
+    _meeting_note(vault_dir, "Done before", "old", "2026-11-19", MARKED_GONE)
     _meeting_note(vault_dir, "Long ago", "past", "2026-10-01")
     later = meeting(
         "mv",
@@ -517,8 +519,8 @@ async def test_a_meeting_gone_from_the_calendar_is_marked_cancelled(
     assert (start.date().isoformat(), end.date().isoformat()) == ("2026-11-12", "2026-11-28")
     by_key = {change.key: change for change in report.changes}
     assert by_key["ical_uid:g1"].note == sync_module.GONE_NOTE
-    assert by_key["ical_uid:g1"].fields == {"cancelled": True}
-    assert _props(vault_dir, gone)["cancelled"] is True
+    assert by_key["ical_uid:g1"].fields == {"cancelled": True}  # codespell:ignore cancelled
+    assert _props(vault_dir, gone)["cancelled"] is True  # codespell:ignore cancelled
     assert (vault_dir / gone).read_text().endswith("---\nNotes.\n")
     assert (
         by_key["ical_uid:mv"].note
@@ -538,30 +540,30 @@ async def test_nothing_is_marked_gone_when_a_calendar_fails(
     second = FakeCalendar([], fail_after=1)
     report = await _run(make_sync(), second)
     assert report.unavailable == ["calendar (missing meetings): signed out"]
-    assert "cancelled" not in _props(vault_dir, gone)
+    assert "cancelled" not in _props(vault_dir, gone)  # codespell:ignore cancelled
     first = FakeCalendar([], fail=True)
     working = FakeCalendar([])
     report = await _run(make_sync(), working, first)
     assert len(working.windows) == 1
-    assert "cancelled" not in _props(vault_dir, gone)
+    assert "cancelled" not in _props(vault_dir, gone)  # codespell:ignore cancelled
 
 
 async def test_a_gone_meeting_whose_note_changed_meanwhile(
     make_sync: Callable[..., VaultSync], vault_dir: Path
 ) -> None:
     removed = _meeting_note(vault_dir, "Removed", "r1", "2026-11-19")
-    cancelled = _meeting_note(vault_dir, "Cancelled", "c1", "2026-11-19")
+    canceled = _meeting_note(vault_dir, "Canceled", "c1", "2026-11-19")
     _meeting_note(vault_dir, "Twin a", "tw", "2026-11-19")
     _meeting_note(vault_dir, "Twin b", "tw", "2026-11-19")
     sync = make_sync()
     fetched, days = await sync.fetch(_context(FakeCalendar([])), 1)
     assert fetched.gone == ["c1", "r1"]
     (vault_dir / removed).unlink()
-    _meeting_note(vault_dir, "Cancelled", "c1", "2026-11-19", "cancelled: true\n")
+    _meeting_note(vault_dir, "Canceled", "c1", "2026-11-19", MARKED_GONE)
     report = sync.apply(fetched, days)
     assert report.changes == []
     assert report.unchanged == 1
-    assert _props(vault_dir, cancelled)["cancelled"] is True
+    assert _props(vault_dir, canceled)["cancelled"] is True  # codespell:ignore cancelled
 
 
 async def test_new_meeting_notes_start_from_the_meeting_template(

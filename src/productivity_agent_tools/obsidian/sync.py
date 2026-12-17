@@ -11,7 +11,7 @@ renamed, updates the note it made before. The sync writes only the fields it own
 (title, status, priority, due date and the source's own fields for a task; title,
 time, place and links for a meeting) and never the body, ``scheduled`` or anything
 else the user or the agent set. It never deletes: a finished task gets
-``status: done``, a cancelled meeting ``cancelled: true``.
+``status: done``, a canceled meeting ``cancelled: true``.
 """
 
 import asyncio
@@ -44,11 +44,13 @@ MEETING_BODY: str = (
     "## Prep\n<!-- productivity-agent-tools:prep:start -->\n"
     "<!-- productivity-agent-tools:prep:end -->\n\n## Agenda\n\n## Notes\n\n## Action items\n"
 )
+CANCELED_PROPERTY: str = "cancelled"  # codespell:ignore cancelled
+"""The meeting note property that marks a meeting gone, spelled as notes already hold it."""
 LOOKAROUND_DAYS: int = 7
 """How far either side of a missing meeting's day to look for it before calling it gone."""
 
 GONE_NOTE: str = (
-    "No longer on your calendar (cancelled, declined or deleted), so it is marked cancelled."
+    "No longer on your calendar (canceled, declined or deleted), so it is marked canceled."
 )
 """What a new meeting note holds under its properties."""
 
@@ -78,7 +80,7 @@ class SyncReport(BaseModel):
     changes: list[SyncChange] = Field(description="Notes made, changed or left alone.")
     unchanged: int = Field(description="Notes already up to date.")
     ignored: int = Field(
-        description="Finished tasks and declined, free, all-day or cancelled meetings that "
+        description="Finished tasks and declined, free, all-day or canceled meetings that "
         "have no note; none is made for them."
     )
     message: str = Field(description="Plain-language summary.")
@@ -139,11 +141,11 @@ def _worth_a_note(meeting: SourcedMeeting) -> bool:
         meeting: The meeting.
 
     Returns:
-        False for a cancelled or all-day event, one the user declined, and one that
+        False for a canceled or all-day event, one the user declined, and one that
         shows the user's time as free.
     """
     return (
-        not meeting.cancelled
+        not meeting.canceled
         and not meeting.all_day
         and (meeting.response or "").lower() != "declined"
         and (meeting.show_as or "").lower() != "free"
@@ -230,7 +232,7 @@ class VaultSync:
     ) -> None:
         """Account for meeting notes in the window whose meeting did not come back.
 
-        A meeting that is cancelled, declined or deleted leaves the calendar view, so
+        A meeting that is canceled, declined or deleted leaves the calendar view, so
         its note would never be revisited. Each such note's meeting is looked for a
         week either side of its day: found, it moved and its note follows; not found,
         it is recorded as gone.
@@ -263,7 +265,7 @@ class VaultSync:
         fetched.gone = sorted(set(missing) - set(found))
 
     def _meeting_notes_on(self, days: set[str]) -> dict[str, datetime.date]:
-        """Find the meeting notes dated on some days and not yet marked cancelled.
+        """Find the meeting notes dated on some days and not yet marked canceled.
 
         Args:
             days: The days, ``YYYY-MM-DD``.
@@ -278,7 +280,11 @@ class VaultSync:
                 continue
             properties = parse(notes.read(root / paths[0]).text).frontmatter
             day = properties.get("date")
-            if isinstance(day, str) and day in days and properties.get("cancelled") is not True:
+            if (
+                isinstance(day, str)
+                and day in days
+                and properties.get(CANCELED_PROPERTY) is not True
+            ):
                 dated[key] = datetime.date.fromisoformat(day)
         return dated
 
@@ -334,7 +340,9 @@ class VaultSync:
                 paths = index.get(key, [])
                 if len(paths) != 1:
                     continue
-                change = self._update("meeting", f"ical_uid:{key}", paths[0], {"cancelled": True})
+                change = self._update(
+                    "meeting", f"ical_uid:{key}", paths[0], {CANCELED_PROPERTY: True}
+                )
                 if change is None:
                     unchanged += 1
                     continue
@@ -562,7 +570,7 @@ class VaultSync:
             "join": meeting.join_url,
             "url": meeting.url,
             "response": meeting.response,
-            "cancelled": True if meeting.cancelled else None,
+            CANCELED_PROPERTY: True if meeting.canceled else None,
             "series_id": meeting.series_id,
         }
         if paths:
