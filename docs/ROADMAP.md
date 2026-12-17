@@ -3,11 +3,11 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-13.
+Last updated: 2026-12-17.
 
 ## Where things stand
 
-- **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, 2026-12-12;
+- **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, PR #31, 2026-12-12;
   rebased on `main` 2026-12-13).** The hook and `.codespell-en-us.txt` from dcode/skills
   (`uv.lock` and the dictionary excluded). Prose, comments, docstrings, report text and
   test fixtures were respelled (behavior, color, license, recognized, favor, judgment,
