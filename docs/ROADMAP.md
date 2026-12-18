@@ -26,7 +26,8 @@ Last updated: 2026-12-18.
     segment each; the bearer token alone was enough.
   - **Used end to end (2026-12-18):** the user planned the day with plan-day: drive times,
     and the drives blocked on the Outlook calendar as out of office.
-  - **Next:** review and merge PR #33.
+  - **Next:** review and merge PR #33, which bumps the version to 0.13.0; then tag
+    `v0.13.0` on its last commit on `main` (see development.md, Releasing).
 - **Drives in the day's plan (PR #32, merged 2026-12-18).** Asked for on 2026-12-18:
   plan-day should look at where events are (Outlook and the personal feed), suggest driving
   times, and block them; the user chose (same day): drives in the Obsidian daily note by
@@ -651,8 +652,9 @@ Last updated: 2026-12-18.
     when this was set up. Revisit before then.
   - **Merged** as one commit, 39b34d8, which also carries the version bump, so that is
     where `v0.9.0` goes.
-- **Version:** 0.12.0 on the branch (catalog requests); 0.11.0 on `main` (#20).
-  Before that, 0.8.0, on `main` via
+- **Version:** 0.13.0 on the branch of PR #33 (2026-12-18): it releases #32 (personal
+  calendar feed, driving times, blocking time) with #33 (work location). 0.12.0 is the
+  latest release (catalog requests); 0.11.0 came with #20. Before that, 0.8.0, on `main` via
   [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
   merge, so the branch's commit ids differ from `main`'s). **To do: tag `v0.8.0` at
   f45647f** (the bump commit on `main`), from the laptop. Tags:
