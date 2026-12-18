@@ -235,6 +235,16 @@ keeps writes behind a dry-run switch that is on by default.
     (feature, bugfix, hotfix, release or custom), named the way Bitbucket names it, so that
     starting work is one request and the branch shows up on the issue.
 
+### Personal calendar
+
+65. As a user whose work calendar refuses to subscribe to an outside calendar, I want the
+    agent to read my personal calendar's private iCalendar feed and plan my day around its
+    events, so that work is not scheduled over personal commitments.
+66. As a user, I want the feed's secret address kept like a token (keychain, never logged,
+    never shown to the agent, only sent to the host I configured), and I want the agent
+    told not to copy personal event details into work notes or messages, so that reading
+    it at work exposes no more than the scheduling needs.
+
 ## Implementation Decisions
 
 ### Overall shape
@@ -800,6 +810,44 @@ keeps writes behind a dry-run switch that is on by default.
   not name in PascalCase (seen live 2026-11-19; `$select` accepts either spelling, but
   results carry `iCalUId`). Reading `ICalUId` found nothing, so the first live sync made no
   meeting notes; the test data had been written with the wrong spelling too.
+
+### iCalendar feed specifics
+
+Asked for on 2026-12-18: the work Outlook will not subscribe to an `.ics` calendar, so the
+personal calendar's private feed is read here instead and the plan-day skill plans around it.
+
+- **A product of its own, `ics_calendar`, not part of `outlook_calendar`.** It has nothing
+  of Microsoft's: another host, another credential, no sign-in. Its name says the format,
+  not the service, since any calendar that publishes a private feed works.
+- **The secret address is the credential, resolved like a token** (`set-token
+  ics_calendar`, `ICS_CALENDAR_TOKEN`, `token_cmd`, env file, keychain). A private feed has
+  no header to authenticate with: the secret is in its path. Putting it in the config
+  would leave a secret in a plain file; putting it in `base_url` would print it in every
+  connectivity error. The resolver hands the address to the adapter through the
+  `HeaderProvider` mapping under `FEED_ADDRESS`, a key the adapter reads and never sends.
+- **`FeedAdapter` implements `ApiClient` itself instead of subclassing `HttpAdapter`**,
+  because `HttpAdapter` logs the request path at debug level and names it in errors. The
+  feed adapter logs and reports the host alone, does not follow redirects (a redirect
+  names only the target's host), and fetches the address only when it starts with the
+  table's own `base_url` plus `/`, so the secret never goes to another host. The table must
+  set `base_url` itself; a top-level one is another service's. `webcal://` is read as
+  `https://`. `get`, `query` and a write outside dry-run are refused: there is nothing else
+  to read and nothing to write.
+- **Parsing and recurrences: `icalendar` and `recurring-ical-events`.** Expanding RRULE,
+  RDATE, EXDATE and moved occurrences correctly is the hard part, and that library does it
+  and applies `X-WR-TIMEZONE` (which some services use to give floating times a zone). Both
+  ship type information. A broken series is skipped rather than failing the whole feed.
+  The feed is read whole on every call; there is no cache (see the roadmap).
+- **Results match the Outlook calendar's habits**: times in UTC, dates for all-day events,
+  earliest first, a row cap. Canceled events are left out; `busy` is false for events
+  marked free (`TRANSP:TRANSPARENT`), so the planner does not block time for them.
+- **Not a `MeetingSource`.** The Obsidian sync would otherwise make meeting notes for
+  personal events in the work vault. The events are for planning around, so the product's
+  instructions tell the agent to keep their details out of work notes, issues, pages and
+  messages, and the plan-day skill writes each as "Personal (busy)". Making meeting notes
+  from the feed could become a setting if wanted.
+- **`RemoteProduct.token_label`** (default "personal access token") lets `set-token` ask
+  for a "secret address" instead; the CLI still names no product.
 
 ### Obsidian specifics
 

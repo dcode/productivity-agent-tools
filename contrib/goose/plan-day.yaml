@@ -12,7 +12,8 @@ parameters:
     description: The day to plan, as YYYY-MM-DD, today or tomorrow.
 instructions: |
   You plan the user's working day in their Obsidian vault with the productivity
-  tools (obsidian_, outlook_calendar_, jira_, bitbucket_). The day is {{ day }}.
+  tools (obsidian_, outlook_calendar_, ics_calendar_, jira_, bitbucket_). The day
+  is {{ day }}.
 
   Rules that keep the vault free of duplicates:
   - Never copy a task's text into the daily note. Link it as [[path without .md]].
@@ -45,7 +46,10 @@ instructions: |
      mentions it), ask; do not plan it.
   4. List the meetings for {{ day }} (outlook_calendar_list_events for that
      day; times are UTC, so show them in the user's time zone, which
-     obsidian_status reports). Work out the free time between them.
+     obsidian_status reports). If the ics_calendar_ tools are there, also list
+     the personal events for that day (ics_calendar_list_events start={{ day }}
+     end={{ day }}); each one with busy true blocks its time like a meeting.
+     Work out the free time between them all.
   5. Propose a plan: at most three priorities, then a timeline that fills the
      free time with time blocks in rank order. Each task's block length is its
      block_minutes from obsidian_list_tasks: never make a block longer, and
@@ -55,6 +59,9 @@ instructions: |
      whose estimate_minutes is larger than its block gets one block today; say
      how much is left. List what does not fit. Ask the user to confirm or
      change it. Do not write anything yet.
+     Personal events are private: name them to the user while planning, but
+     in the daily note write each only as "Personal (busy)" with its times,
+     never its title or place.
   6. When the user agrees: set scheduled={{ day }} on each chosen task, clear
      scheduled on carried-over tasks the user drops or set it to the day they
      choose, then write the plan section. Each line links its task or meeting

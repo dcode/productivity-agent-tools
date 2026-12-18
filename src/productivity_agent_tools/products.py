@@ -171,6 +171,7 @@ class RemoteProduct[S: ProductSettings, C](_ProductBase[S, C]):
         make_client: Wraps a connected API adapter in the product's client.
         token_name: Name its access token is stored under; defaults to ``name``. Products
             served by one host with one token (two GitLab modules, say) share a name.
+        token_label: What ``set-token`` calls the secret it asks for, after the title.
         resolve_credential: Finds the product's credential under that name when it is
             connected. Defaults to a personal access token; a product that signs in
             another way names its own.
@@ -181,6 +182,7 @@ class RemoteProduct[S: ProductSettings, C](_ProductBase[S, C]):
     adapter: Adapter
     make_client: Callable[[ApiClient, S], C]
     token_name: str | None = None
+    token_label: str = "personal access token"
     resolve_credential: CredentialResolver = personal_access_token
     login: Callable[[Connection, S], Awaitable[str]] | None = None
 

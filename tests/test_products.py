@@ -16,6 +16,7 @@ from productivity_agent_tools.config import ProductSettings, Settings, parse_set
 from productivity_agent_tools.confluence.product import PRODUCT as CONFLUENCE
 from productivity_agent_tools.errors import ConfigError
 from productivity_agent_tools.http import AtlassianClient
+from productivity_agent_tools.ics.product import PRODUCT as ICS_CALENDAR
 from productivity_agent_tools.jira.client import JiraClient
 from productivity_agent_tools.jira.product import PRODUCT as JIRA
 from productivity_agent_tools.jira.settings import JiraSettings
@@ -40,6 +41,7 @@ def test_the_built_in_products_and_integration_are_installed() -> None:
     assert dict(installed_products()) == {
         "bitbucket": BITBUCKET,
         "confluence": CONFLUENCE,
+        "ics_calendar": ICS_CALENDAR,
         "jira": JIRA,
         "obsidian": OBSIDIAN,
         "outlook_calendar": OUTLOOK_CALENDAR,

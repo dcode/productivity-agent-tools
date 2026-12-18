@@ -10,11 +10,12 @@ from ruamel.yaml import YAML
 ROOT = Path(__file__).resolve().parent.parent
 RECIPES = sorted((ROOT / "contrib" / "goose").glob("*.yaml"))
 TOOL = re.compile(
-    r"\b((?:obsidian|jira|bitbucket|outlook_calendar|outlook_mail|servicenow)_[a-z][a-z_]*[a-z])\b"
+    r"\b((?:obsidian|jira|bitbucket|outlook_calendar|outlook_mail|ics_calendar|servicenow)"
+    r"_[a-z][a-z_]*[a-z])\b"
 )
 DEFINED = re.compile(r"async def ([a-z]+_[a-z_]+)\(")
 VARIABLE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
-PREFIXES = {"outlook_calendar", "outlook_mail"}
+PREFIXES = {"outlook_calendar", "outlook_mail", "ics_calendar"}
 
 
 def _tools() -> set[str]:

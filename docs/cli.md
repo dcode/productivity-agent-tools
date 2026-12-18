@@ -83,6 +83,9 @@ saved from the browser; its `refresh_token` is used) and `--no-verify` (store
 without redeeming it once first). The older `login-microsoft` does the same and
 is deprecated.
 
+`set-token ics_calendar` stores a calendar feed's secret address rather than a
+token; see [Personal calendar](products/ics_calendar.md).
+
 ServiceNow has no token to store: use `login servicenow`.
 
 ## `login`

@@ -87,6 +87,7 @@ nav:
       - Confluence: products/confluence.md
       - ServiceNow: products/servicenow.md
       - Outlook mail and calendar: products/outlook.md
+      - Personal calendar (iCalendar feed): products/ics_calendar.md
       - Obsidian: products/obsidian.md
   - Daily workflow in Obsidian: workflow.md
   - Command line: cli.md

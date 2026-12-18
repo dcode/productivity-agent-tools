@@ -182,6 +182,18 @@ current-sprint = "assignee = currentUser() AND sprint in openSprints() ORDER BY 
 # [outlook_mail]
 # group = "microsoft"
 
+# Optional: a personal calendar read from its private iCalendar feed, read-only,
+# so the agent plans around your personal events (docs/products/ics_calendar.md).
+# Off until this table exists. The feed's secret address is the credential: run
+# `productivity-agent-tools set-token ics_calendar` and paste it. It is only
+# ever sent to base_url, which this table must set itself.
+# [ics_calendar]
+# base_url = "https://calendar.google.com"   # scheme and host of the address
+# label = "Personal"
+# The zone a bare date in a request is read in. Default: this computer's.
+# time_zone = "America/Chicago"
+# default_max_results = 50
+
 # Optional: ServiceNow (a helpdesk behind single sign-on). Off until this table
 # exists. There is no token: run `productivity-agent-tools login servicenow`,
 # sign in in the browser window it opens, and the session is kept in the

@@ -3,10 +3,30 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 ## Where things stand
 
+- **Personal calendar from a private iCalendar feed (branch `claude/gracious-fermi-no0p2i`,
+  2026-12-18). Start here.** Asked for on 2026-12-18: Outlook at work will not subscribe to
+  an `.ics` calendar, and the user wants the personal Gmail calendar's events in their
+  schedule. New read-only product `ics_calendar` (`src/productivity_agent_tools/ics/`):
+  `ics_calendar_status` and `ics_calendar_list_events` (recurrences expanded, canceled
+  events dropped, UTC times, `busy` false for free events). The feed's secret address is
+  stored with `set-token ics_calendar` and is never logged or shown; design and reasons in
+  DESIGN.md, iCalendar feed specifics. The plan-day recipe and skill now list the personal
+  events beside the Outlook meetings and write them into the daily note as "Personal
+  (busy)". New dependencies: `icalendar`, `recurring-ical-events`. Docs:
+  `docs/products/ics_calendar.md`. Fully unit tested against a fake feed.
+  - **Next (on the work laptop):** copy the calendar's "Secret address in iCal format",
+    add `[ics_calendar]` with `base_url = "https://calendar.google.com"`, run `set-token
+    ics_calendar`, then `doctor`. Check the work network reaches that host (a proxy may
+    block it or re-sign its certificate; `ca_bundle` covers the latter), then
+    `call ics_calendar_list_events` for a week with a recurring event, an all-day event and
+    a free event, and compare with the calendar. Then run plan-day once.
+  - **Ideas, not started:** a short cache of the parsed feed if plan-day's calls feel slow;
+    several feeds (family, sports) in one table; an opt-in to make meeting notes from the
+    feed; a "busy blocks only" setting that hides titles from the model as well.
 - **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, PR #31, 2026-12-12;
   rebased on `main` 2026-12-13).** The hook and `.codespell-en-us.txt` from dcode/skills
   (`uv.lock` and the dictionary excluded). Prose, comments, docstrings, report text and
@@ -725,6 +745,8 @@ Last updated: 2026-12-17.
 - [x] CLI: `serve`, `doctor`, `set-token` (asks which when unnamed), `login`, `export-ca`,
       `call` (with `--field`), `configure-agent` (Goose)
 - [x] Plugin for Claude Code and Goose, installed from GitHub, with the recipes as skills
+- [x] Personal calendar from a private iCalendar feed (`ics_calendar`, read-only), planned
+      around by the plan-day skill
 - [x] Token sources: environment, `token_cmd`, env file, keychain; command and file set
       per product, per group or at the top; `$VAR` and `~` expanded
 - [x] Project: hatch, uv, ruff, ty, rumdl, taplo, pre-commit, CI on Linux and macOS, tag
@@ -746,6 +768,8 @@ Last updated: 2026-12-17.
 These have automated tests but have never run against the live servers. Check each when the
 chance comes up and tick it here.
 
+- [ ] `ics_calendar` against the real personal feed: `doctor`, then
+      `call ics_calendar_list_events` over a week with recurring, all-day and free events
 - [ ] Jira comments: run `call jira_get_issue key=<ISSUE>` on an issue that has comments and
       compare the result with the browser
 - [ ] Bitbucket pull-request comments: run `call bitbucket_get_pull_request` on a pull

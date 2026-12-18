@@ -623,12 +623,12 @@ def _token_targets() -> dict[str, str]:
         A one-line description of each token, by token name, in name order.
     """
     titles: dict[str, list[str]] = {}
+    labels: dict[str, str] = {}
     for product in remote_products().values():
         if product.login is None:
             titles.setdefault(product.token, []).append(product.title)
-    described = {
-        name: f"{', '.join(found)} personal access token" for name, found in titles.items()
-    }
+            labels.setdefault(product.token, product.token_label)
+    described = {name: f"{', '.join(found)} {labels[name]}" for name, found in titles.items()}
     if MICROSOFT in described:
         outlook = described[MICROSOFT].removesuffix(" personal access token")
         described[MICROSOFT] = (

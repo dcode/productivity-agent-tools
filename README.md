@@ -14,6 +14,7 @@ its own table in the config:
 | Confluence (Data Center) | reads and search, plus creating and editing pages | personal access token |
 | ServiceNow | your incidents and requests, plus opening incidents and requesting catalog items | browser sign-in (`login servicenow`) |
 | Outlook mail and calendar | reads only | browser sign-in (`login microsoft`) |
+| Personal calendar (iCalendar feed) | reads only, to plan around | the feed's secret address (`set-token ics_calendar`) |
 | Obsidian vault (task notes, daily and meeting notes) | reads, plus task notes and sections of notes | none: a folder on this machine |
 
 Writes are blocked until you turn `dry_run` off. No passwords are asked for or
