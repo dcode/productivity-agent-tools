@@ -759,7 +759,8 @@ keeps writes behind a dry-run switch that is on by default.
   there, trimmed to the fields it uses, as a POST read through the adapter's `query`,
   which now also takes a full address. The gateway defaults to `base_url`'s host and can
   be set with `gateway_url` (the token goes there, so it is the user's to set, like
-  `base_url`). The mailbox is the `/me` address, read once. The web app's own query is
+  `base_url`). The mailbox is the `/me` address, read once. Confirmed live on
+  2026-12-18 (Remote and Office read back, bearer token alone). The web app's own query is
   undocumented and may change; the tool's instructions say to carry on without it. The
   web app also sets the location with an `UpdateFlexibleWorkingHoursLocation` mutation;
   that is not used: plan-day only needs to read it, and a correction from the user is

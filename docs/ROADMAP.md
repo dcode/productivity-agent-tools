@@ -14,18 +14,18 @@ Last updated: 2026-12-18.
   2026-12-18 (a Safari HAR): it reads the location with a GraphQL `WorkingHours` query
   (`flexibleWorkingHoursView`) to `/outlookgatewayb2/graphql` on the web app's server,
   with a token of our client and audience. The HAR dropped the response bodies, so the
-  answer's shape is taken from the query's fields. Built:
+  answer's shape was taken from the query's fields; the live check confirmed it. Built:
   - `outlook_calendar_work_location day=<date>`: `office`, `remote`, `time_off`,
     `unspecified` or `mixed`, with the day's segments. `gateway_url` in
     `[outlook_calendar]` (default: `base_url`'s host). See DESIGN.md, Outlook REST
     specifics.
   - plan-day reads it before `working_from` (office → the `office` place, remote →
     `working_from`) and says where it assumed the user is and why.
-  - **Next (on the work laptop):** `call outlook_calendar_work_location`. If the API
-    host refuses it (404 or a redirect), set `gateway_url` to the web app's own address
-    for the gateway and try again. If the gateway wants more than the bearer token (an
-    `x-anchormailbox` header, say), the error will say so: bring it back here. Check
-    the location against webmail for a day marked Office and one marked Remote.
+  - **Confirmed live (2026-12-18):** `call outlook_calendar_work_location` returned
+    `remote`, then `office` after the user switched the day in webmail, as one 08:00-17:00
+    segment each; the bearer token alone was enough.
+  - **Next:** run plan-day on a day with an in-person event and check that it names the
+    location from Outlook; then open a PR for this branch.
 - **Drives in the day's plan (PR #32, merged 2026-12-18).** Asked for on 2026-12-18:
   plan-day should look at where events are (Outlook and the personal feed), suggest driving
   times, and block them; the user chose (same day): drives in the Obsidian daily note by
@@ -818,8 +818,8 @@ chance comes up and tick it here.
 
 - [ ] `travel_drive_time` against the real Routes API, and `outlook_calendar_block_time`
       creating one private out-of-office block (see the entry under Where things stand)
-- [ ] `outlook_calendar_work_location` against the real gateway, and the shape of its
-      answer (see the entry under Where things stand)
+- [x] `outlook_calendar_work_location` against the real gateway, and the shape of its
+      answer (2026-12-18: Remote and Office both read back correctly)
 - [ ] `ics_calendar` against the real personal feed: `doctor`, then
       `call ics_calendar_list_events` over a week with recurring, all-day and free events
 - [ ] Jira comments: run `call jira_get_issue key=<ISSUE>` on an issue that has comments and
