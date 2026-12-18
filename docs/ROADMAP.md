@@ -7,7 +7,7 @@ Last updated: 2026-12-18.
 
 ## Where things stand
 
-- **Personal calendar from a private iCalendar feed (branch `claude/gracious-fermi-no0p2i`,
+- **Personal calendar from a private iCalendar feed (branch `claude/gracious-fermi-no0p2i`, PR #32,
   2026-12-18). Start here.** Asked for on 2026-12-18: Outlook at work will not subscribe to
   an `.ics` calendar, and the user wants the personal Gmail calendar's events in their
   schedule. New read-only product `ics_calendar` (`src/productivity_agent_tools/ics/`):

@@ -24,7 +24,13 @@ from productivity_agent_tools.errors import (
     TokenNotFoundError,
 )
 from productivity_agent_tools.ics import client as ics_client
-from productivity_agent_tools.ics.client import IcsCalendar, _bound, _moment, _sort_key
+from productivity_agent_tools.ics.client import (
+    _CANCELED,
+    IcsCalendar,
+    _bound,
+    _moment,
+    _sort_key,
+)
 from productivity_agent_tools.ics.feed import (
     FEED_ADDRESS,
     FeedAdapter,
@@ -46,7 +52,8 @@ SECRET = "private-0123456789abcdef"
 ADDRESS = f"{BASE}/calendar/ical/pat%40example.com/{SECRET}/basic.ics"
 CHICAGO = ZoneInfo("America/Chicago")
 
-FEED = """BEGIN:VCALENDAR
+# STATUS is written from the client's constant: RFC 5545 spells it the British way.
+FEED = f"""BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//Example//Feed//EN
 X-WR-CALNAME:Pat Example
@@ -78,7 +85,7 @@ UID:dropped@example
 SUMMARY:Dropped
 DTSTART:20261218T200000Z
 DTEND:20261218T210000Z
-STATUS:CANCELLED
+STATUS:{_CANCELED}
 END:VEVENT
 BEGIN:VEVENT
 UID:untitled@example
@@ -253,7 +260,7 @@ async def test_an_address_off_the_configured_host_is_never_fetched(address: str)
         pytest.fail(f"fetched {request.url}")
 
     async with adapter(refuse, address) as api:
-        with pytest.raises(ConfigError, match="not on https://calendar.example") as info:
+        with pytest.raises(ConfigError, match=r"not on https://calendar\.example") as info:
             await api.get_text("")
     assert "set-token ics_calendar" in str(info.value)
     assert "basic.ics" not in str(info.value)
@@ -519,9 +526,7 @@ async def test_status_describes_the_feed_without_its_address() -> None:
 
 
 async def test_list_events_tool() -> None:
-    result = await call(
-        "ics_calendar_list_events", {"start": "2026-12-21", "end": "2026-12-21"}
-    )
+    result = await call("ics_calendar_list_events", {"start": "2026-12-21", "end": "2026-12-21"})
     assert result is not None
     assert result["returned"] == 1
     assert result["events"] == [
