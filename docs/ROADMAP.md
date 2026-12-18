@@ -7,8 +7,8 @@ Last updated: 2026-12-18.
 
 ## Where things stand
 
-- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, 2026-12-18). Start
-  here.** Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
+- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, PR #33, 2026-12-18).
+  Start here.** Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
   "Microsoft Graph" under Later; the admin-consent request expired unreviewed on
   2026-12-17, and re-filing it is the way to Graph). The user captured webmail on
   2026-12-18 (a Safari HAR): it reads the location with a GraphQL `WorkingHours` query
@@ -26,7 +26,7 @@ Last updated: 2026-12-18.
     segment each; the bearer token alone was enough.
   - **Used end to end (2026-12-18):** the user planned the day with plan-day: drive times,
     and the drives blocked on the Outlook calendar as out of office.
-  - **Next:** open a PR for this branch.
+  - **Next:** review and merge PR #33.
 - **Drives in the day's plan (PR #32, merged 2026-12-18).** Asked for on 2026-12-18:
   plan-day should look at where events are (Outlook and the personal feed), suggest driving
   times, and block them; the user chose (same day): drives in the Obsidian daily note by
