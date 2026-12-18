@@ -282,7 +282,9 @@ class HttpAdapter:
         Not gated by dry-run: only use it for endpoints that change nothing.
 
         Args:
-            path: Request path relative to the base URL.
+            path: Request path relative to the base URL, or a full address for a read
+                that the same credential serves elsewhere on the server (such as a
+                GraphQL gateway beside a REST API).
             payload: JSON body describing what to read.
 
         Returns:
@@ -350,7 +352,7 @@ class HttpAdapter:
         _log.debug(
             "http_request",
             method=method,
-            url=f"{self.base_url}{path}",
+            url=path if "://" in path else f"{self.base_url}{path}",
             param_names=sorted(params or {}),
             cookie_names=list(self.cookie_names),
             has_body=payload is not None,

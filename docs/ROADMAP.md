@@ -7,12 +7,31 @@ Last updated: 2026-12-18.
 
 ## Where things stand
 
-- **Drives in the day's plan (branch `claude/gracious-fermi-no0p2i`, PR #32, 2026-12-18).
-  Start here.** Asked for on 2026-12-18: plan-day should look at where events are (Outlook
-  and the personal feed), suggest driving times, and block them; the user chose (same day):
-  drives in the Obsidian daily note by default, on the Outlook calendar as out of office
-  only when asked; a routing API with the model's estimate as fallback; home and office in
-  config, with Outlook's work location wanted; physical addresses only. Built:
+- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, 2026-12-18). Start
+  here.** Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
+  "Microsoft Graph" under Later; the admin-consent request expired unreviewed on
+  2026-12-17, and re-filing it is the way to Graph). The user captured webmail on
+  2026-12-18 (a Safari HAR): it reads the location with a GraphQL `WorkingHours` query
+  (`flexibleWorkingHoursView`) to `/outlookgatewayb2/graphql` on the web app's server,
+  with a token of our client and audience. The HAR dropped the response bodies, so the
+  answer's shape is taken from the query's fields. Built:
+  - `outlook_calendar_work_location day=<date>`: `office`, `remote`, `time_off`,
+    `unspecified` or `mixed`, with the day's segments. `gateway_url` in
+    `[outlook_calendar]` (default: `base_url`'s host). See DESIGN.md, Outlook REST
+    specifics.
+  - plan-day reads it before `working_from` (office → the `office` place, remote →
+    `working_from`) and says where it assumed the user is and why.
+  - **Next (on the work laptop):** `call outlook_calendar_work_location`. If the API
+    host refuses it (404 or a redirect), set `gateway_url` to the web app's own address
+    for the gateway and try again. If the gateway wants more than the bearer token (an
+    `x-anchormailbox` header, say), the error will say so: bring it back here. Check
+    the location against webmail for a day marked Office and one marked Remote.
+- **Drives in the day's plan (PR #32, merged 2026-12-18).** Asked for on 2026-12-18:
+  plan-day should look at where events are (Outlook and the personal feed), suggest driving
+  times, and block them; the user chose (same day): drives in the Obsidian daily note by
+  default, on the Outlook calendar as out of office only when asked; a routing API with the
+  model's estimate as fallback; home and office in config, with Outlook's work location
+  wanted; physical addresses only. Built:
   - New read-only product `travel` (`src/productivity_agent_tools/travel/`):
     `travel_status` and `travel_drive_time` (Routes API `computeRoutes`, traffic for the
     departure, `leave_by` for an `arrive_by`, `buffer_minutes`), places in
@@ -25,16 +44,6 @@ Last updated: 2026-12-18.
     back to estimates, and blocks on Outlook only when asked.
   - Design and reasons: DESIGN.md, Travel specifics and Outlook REST specifics. Docs:
     `docs/products/travel.md`, `docs/products/outlook.md`. Fully unit tested.
-  - **Work location from Outlook: waiting on a capture by the user.** Graph's
-    `/me/settings/workHoursAndLocations` needs delegated `Calendars.Read`, which the
-    webmail client cannot get on Graph (AADSTS65002, see "Microsoft Graph" under Later);
-    the admin-consent request for the Graph client expired unreviewed on 2026-12-17. The
-    user's management supports the work; re-filing the consent request is the way to
-    Graph. Webmail shows the work location, so the user will capture its call (developer
-    tools, Network): method, host, path and query; the token's `aud` (decode it locally
-    with `scripts/ms_graph_token_probe.py`, never paste it); one response with names
-    redacted. If it is on the Outlook resource, add a read such as
-    `outlook_calendar_work_location` and have plan-day use it before `working_from`.
   - **Next (on the work laptop):** create a Routes API key (`set-token travel`), add
     `[travel]` with home and office, `doctor`; check the network reaches
     `routes.googleapis.com`. `call travel_drive_time destination=office
@@ -44,7 +53,7 @@ Last updated: 2026-12-18.
     Outlook (private, out of office, no attendees). Then run plan-day.
   - **Ideas, not started:** chain drives between back-to-back events by place rather than
     leaving it to the model; remember which locations are "in the building".
-- **Personal calendar from a private iCalendar feed (same branch and PR, 2026-12-18).**
+- **Personal calendar from a private iCalendar feed (PR #32, merged 2026-12-18).**
   Asked for on 2026-12-18: Outlook at work will not subscribe to an `.ics` calendar, and
   the user wants the personal Gmail calendar's events in their schedule. New read-only
   product `ics_calendar` (`src/productivity_agent_tools/ics/`): `ics_calendar_status` and
@@ -785,6 +794,7 @@ Last updated: 2026-12-18.
 - [x] Personal calendar from a private iCalendar feed (`ics_calendar`, read-only), planned
       around by the plan-day skill
 - [x] Drives in the day's plan: `travel` (driving times) and `outlook_calendar_block_time`
+- [x] Work location from Outlook: `outlook_calendar_work_location`, used by plan-day
 - [x] Token sources: environment, `token_cmd`, env file, keychain; command and file set
       per product, per group or at the top; `$VAR` and `~` expanded
 - [x] Project: hatch, uv, ruff, ty, rumdl, taplo, pre-commit, CI on Linux and macOS, tag
@@ -808,6 +818,8 @@ chance comes up and tick it here.
 
 - [ ] `travel_drive_time` against the real Routes API, and `outlook_calendar_block_time`
       creating one private out-of-office block (see the entry under Where things stand)
+- [ ] `outlook_calendar_work_location` against the real gateway, and the shape of its
+      answer (see the entry under Where things stand)
 - [ ] `ics_calendar` against the real personal feed: `doctor`, then
       `call ics_calendar_list_events` over a week with recurring, all-day and free events
 - [ ] Jira comments: run `call jira_get_issue key=<ISSUE>` on an issue that has comments and

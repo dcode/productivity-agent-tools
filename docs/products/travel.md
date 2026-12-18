@@ -61,10 +61,12 @@ traffic of that hour. A time already past is timed in today's traffic now.
 
 The `plan-day` skill:
 
-1. Says where it assumes you are working today (`working_from`), such as "You're
-   working from home today, so the drive to the dentist is 32 minutes (leave by
-   13:48)". When it asks you to approve the plan, say if you are elsewhere and it
-   works the drives out again.
+1. Says where it assumes you are working today and why, such as "Outlook has you
+   working remotely today, so from home the drive to the dentist is 32 minutes
+   (leave by 13:48)". It reads the work location you set in Outlook with
+   `outlook_calendar_work_location`: office means your `office` place, remote means
+   `working_from`; without it, `working_from`. When it asks you to approve the
+   plan, say if you are elsewhere and it works the drives out again.
 2. Finds the events at a physical address, from Outlook (its `address`, else its
    location) and from the [personal calendar](ics_calendar.md). It skips online
    meetings, rooms in your own building and events marked free.
@@ -73,9 +75,6 @@ The `plan-day` skill:
    your Outlook calendar with `outlook_calendar_block_time`, as out of office
    (see [Outlook](outlook.md)). A drive to a personal event is written as
    "Travel (personal)" and blocked as "Out of office".
-
-Outlook's own work location (the one webmail shows) is not read yet; see the
-roadmap.
 
 ## Settings
 

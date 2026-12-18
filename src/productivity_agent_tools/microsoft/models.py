@@ -240,3 +240,33 @@ class BlockedTime(WriteReport):
         description="True if an event with this subject and these times was already on the "
         "calendar, so nothing was sent.",
     )
+
+
+class WorkSegment(BaseModel):
+    """One stretch of the user's working hours, and where they work during it."""
+
+    start: str | None = Field(default=None, description="When it starts, with its UTC offset.")
+    end: str | None = Field(default=None, description="When it ends, with its UTC offset.")
+    location_type: str | None = Field(
+        default=None,
+        description="Where the user works: Office, Remote, TimeOff or Unspecified, as "
+        "Outlook names it.",
+    )
+    place: str | None = Field(
+        default=None, description="The place Outlook names for it, such as a building."
+    )
+    all_day: bool | None = Field(default=None, description="True if it lasts the whole day.")
+
+
+class WorkLocation(BaseModel):
+    """Where the user works on one day, as their Outlook calendar shows it."""
+
+    date: str = Field(description="The day, in the user's time zone.")
+    location: str | None = Field(
+        description="Where the user works that day: office, remote, time_off or "
+        "unspecified; mixed when the day's segments differ; None when Outlook has no "
+        "working hours that day."
+    )
+    segments: list[WorkSegment] = Field(
+        description="The day's working-hours segments, earliest first."
+    )

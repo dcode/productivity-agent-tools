@@ -181,6 +181,9 @@ current-sprint = "assignee = currentUser() AND sprint in openSprints() ORDER BY 
 # group = "microsoft"
 # Let outlook_calendar_block_time put blocks (such as drives) on the calendar.
 # dry_run = false
+# Where the Outlook web app's GraphQL gateway is, for outlook_calendar_work_location;
+# default: /outlookgatewayb2/graphql on base_url's host. The token is sent here.
+# gateway_url = "https://<the web app's host>/outlookgatewayb2/graphql"
 # [outlook_mail]
 # group = "microsoft"
 

@@ -77,6 +77,7 @@ Run `doctor`, then restart your agent to load the tools.
 | Key | Default | Meaning |
 |---|---|---|
 | `default_max_results` | `25` | Items a list or search tool returns when the call names no limit |
+| `gateway_url` | `/outlookgatewayb2/graphql` on `base_url`'s host | Calendar only: the Outlook web app's GraphQL gateway, which `outlook_calendar_work_location` reads |
 
 ## How long a sign-in lasts
 
@@ -115,10 +116,26 @@ for the token response saved from the browser's developer tools.
 | `outlook_calendar_list_events` | read | Events in a date range (default the next seven days), recurrences expanded, times in UTC, each with its `ical_uid`, series, your response and join link |
 | `outlook_calendar_query_events` | read | OData query over events (recurring meetings as one series) |
 | `outlook_calendar_get_event` | read | One event with attendees, their responses and the body as text |
+| `outlook_calendar_work_location` | read | Where you work on a day (office, remote, time off), from your working hours in Outlook |
 | `outlook_calendar_block_time` | write | A private block with no attendees (so nobody is invited), shown as out of office or busy; skipped when the same block is already there |
 
 Each event also carries its location's street `address`, when Outlook has one,
 for working out [driving times](travel.md).
+
+### Work location
+
+`outlook_calendar_work_location` reads the work location you set on your working
+hours in Outlook (the "Office" or "Remote" webmail shows on the calendar), for a
+day: `office`, `remote`, `time_off`, `unspecified`, or `mixed` when the day is
+split, with each segment's times. The `plan-day` skill uses it to choose where
+drives start (see [Travel](travel.md)).
+
+Outlook REST v2.0 has no such resource, so this is the one call that goes to the
+Outlook web app's GraphQL gateway (`/outlookgatewayb2/graphql` on the server),
+with the same sign-in and token, sending the web app's own `WorkingHours`
+query. If your web app is on another host, set `gateway_url` in
+`[outlook_calendar]` to the address your browser uses for that gateway; the
+token is sent there.
 
 ### Blocking time
 
