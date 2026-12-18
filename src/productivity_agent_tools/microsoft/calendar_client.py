@@ -5,19 +5,23 @@ series into their occurrences, so "what is on my calendar this week" returns
 the actual meetings rather than the recurrence masters that ``/me/events``
 would give.
 
+Where the user works on a day (office, remote) is not in Outlook REST v2.0. The
+Outlook web app reads it from its own GraphQL gateway, with the same token, so
+``work_location`` sends the web app's ``WorkingHours`` query there.
+
 The one write is ``block_time``: an event with no attendees, so it never sends
 an invitation, shown as out of office or busy and marked private. It goes
 through the adapter's ``write``, so dry-run blocks it.
 """
 
-from datetime import UTC, datetime, timedelta
-from urllib.parse import quote
+from datetime import UTC, date, datetime, time, timedelta
+from urllib.parse import quote, urlsplit
 
 from pydantic import JsonValue
 
 from productivity_agent_tools.api import ApiClient
 from productivity_agent_tools.capabilities import SourcedMeeting
-from productivity_agent_tools.errors import AgentToolsError
+from productivity_agent_tools.errors import AgentToolsError, ApiError
 from productivity_agent_tools.microsoft.models import (
     Attendee,
     BlockedTime,
@@ -28,9 +32,11 @@ from productivity_agent_tools.microsoft.models import (
     EventSummary,
     QueryResult,
     TimeSlot,
+    WorkLocation,
+    WorkSegment,
 )
 from productivity_agent_tools.microsoft.odata import EVENT_FIELDS, ODataQuery, run_query
-from productivity_agent_tools.microsoft.outlook_settings import OutlookSettings
+from productivity_agent_tools.microsoft.outlook_settings import GATEWAY_PATH, OutlookSettings
 from productivity_agent_tools.microsoft.reads import (
     account,
     body_text,
@@ -43,7 +49,7 @@ from productivity_agent_tools.microsoft.reads import (
     str_list,
     time_slot,
 )
-from productivity_agent_tools.payload import JsonObject, as_object, text
+from productivity_agent_tools.payload import JsonObject, as_object, objects, text, value
 from productivity_agent_tools.timezones import local_zone
 from productivity_agent_tools.writes import report
 
@@ -55,6 +61,107 @@ _MEETING_PAGES: int = 10
 SHOW_AS: tuple[str, ...] = ("Oof", "Busy")
 """How a block may show the user's time: out of office, or busy."""
 _ADDRESS_PARTS: tuple[str, ...] = ("Street", "City", "State", "PostalCode", "CountryOrRegion")
+WORKING_HOURS_QUERY: str = """query WorkingHours($request: GetFlexibleWorkingHoursViewRequest!) {
+  flexibleWorkingHoursView(request: $request) {
+    segments {
+      workLocationType
+      start { dateTime }
+      end { dateTime }
+      workLocationDetails { displayName }
+      isAllDay
+    }
+  }
+}"""
+"""The Outlook web app's query for working hours and location, trimmed to what is used."""
+_LOCATIONS: dict[str, str] = {
+    "office": "office",
+    "remote": "remote",
+    "timeoff": "time_off",
+    "unspecified": "unspecified",
+}
+"""Outlook's work location types (lower-cased) and the names the tool reports."""
+
+
+def _day(value: str | None) -> date:
+    """Read the day a work location is wanted for.
+
+    Args:
+        value: A date such as ``2026-12-18``, or None for today in the user's zone.
+
+    Returns:
+        The day.
+
+    Raises:
+        AgentToolsError: If it is not a date.
+    """
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return datetime.now(local_zone()).date()
+    try:
+        return date.fromisoformat(cleaned)
+    except ValueError:
+        raise AgentToolsError(f"day must be a date, such as 2026-12-18, got {value!r}.") from None
+
+
+def _gateway_segments(body: JsonValue) -> list[JsonObject]:
+    """Find the working-hours segments in the GraphQL gateway's answer.
+
+    Args:
+        body: The decoded answer: an object, or a list of them for a batch.
+
+    Returns:
+        The segment objects.
+
+    Raises:
+        ApiError: If the gateway reported errors or answered in an unexpected shape.
+    """
+    answer = body[0] if isinstance(body, list) and body else body
+    errors = objects(value(answer, "errors"))
+    if errors:
+        reasons = "; ".join(text(error, "message") or "no reason given" for error in errors)
+        raise ApiError(
+            200, f"Outlook's GraphQL gateway refused the work-location query: {reasons}."
+        )
+    view = value(answer, "data", "flexibleWorkingHoursView")
+    if not isinstance(view, dict):
+        raise ApiError(200, "Outlook's GraphQL gateway sent no working hours for that day.")
+    return objects(view.get("segments"))
+
+
+def _segment(item: JsonObject) -> WorkSegment:
+    """Build the view of one working-hours segment.
+
+    Args:
+        item: One decoded segment.
+
+    Returns:
+        The segment.
+    """
+    return WorkSegment(
+        start=text(item, "start", "dateTime"),
+        end=text(item, "end", "dateTime"),
+        location_type=text(item, "workLocationType"),
+        place=text(item, "workLocationDetails", "displayName"),
+        all_day=flag(item, "isAllDay"),
+    )
+
+
+def _overall(segments: list[WorkSegment]) -> str | None:
+    """Say where the user works for the whole day.
+
+    Args:
+        segments: The day's segments.
+
+    Returns:
+        The one location every segment shares, ``mixed`` when they differ, or None
+        when there are none.
+    """
+    kinds = {
+        _LOCATIONS.get((segment.location_type or "").lower(), "unspecified") for segment in segments
+    }
+    if not kinds:
+        return None
+    return kinds.pop() if len(kinds) == 1 else "mixed"
 
 
 def _address(item: JsonObject) -> str | None:
@@ -128,11 +235,20 @@ class OutlookCalendarClient:
         """
         self._api = api
         self.settings = settings
+        self._mailbox: str | None = None
 
     @property
     def base_url(self) -> str:
         """Address of the Outlook REST API in use."""
         return self._api.base_url
+
+    @property
+    def gateway_url(self) -> str:
+        """Address of the Outlook web app's GraphQL gateway: configured, or on the API's host."""
+        if self.settings.gateway_url:
+            return self.settings.gateway_url
+        parts = urlsplit(self._api.base_url)
+        return f"{parts.scheme}://{parts.netloc}{GATEWAY_PATH}"
 
     async def me(self) -> JsonObject:
         """Read the signed-in user's mailbox account.
@@ -144,6 +260,57 @@ class OutlookCalendarClient:
             AgentToolsError: If the request fails.
         """
         return await account(self._api)
+
+    async def mailbox(self) -> str:
+        """The signed-in user's mailbox address, read once and then remembered.
+
+        Returns:
+            The address.
+
+        Raises:
+            AgentToolsError: If the request fails or names no address.
+        """
+        if self._mailbox is None:
+            address = text(await self.me(), "EmailAddress")
+            if not address:
+                raise ApiError(200, "Outlook did not say which mailbox is yours (no EmailAddress).")
+            self._mailbox = address
+        return self._mailbox
+
+    async def work_location(self, day: str | None = None) -> WorkLocation:
+        """Read where the user works on a day: office, remote or time off.
+
+        Args:
+            day: The day, such as ``2026-12-18``; None for today in the user's zone.
+
+        Returns:
+            The day's working-hours segments and the location they add up to.
+
+        Raises:
+            AgentToolsError: If the day is not a date or the request fails.
+        """
+        wanted = _day(day)
+        zone = local_zone()
+        begins = datetime.combine(wanted, time(), tzinfo=zone).astimezone(UTC)
+        ends = datetime.combine(wanted + timedelta(days=1), time(), tzinfo=zone).astimezone(UTC)
+        stamp = "%Y-%m-%dT%H:%M:%S.000Z"
+        payload: dict[str, JsonValue] = {
+            "operationName": "WorkingHours",
+            "variables": {
+                "request": {
+                    "mailboxId": await self.mailbox(),
+                    "startView": begins.strftime(stamp),
+                    "endView": ends.strftime(stamp),
+                }
+            },
+            "query": WORKING_HOURS_QUERY,
+        }
+        body = await self._api.query(self.gateway_url, payload)
+        segments = sorted(
+            (_segment(item) for item in _gateway_segments(body)),
+            key=lambda segment: segment.start or "",
+        )
+        return WorkLocation(date=wanted.isoformat(), location=_overall(segments), segments=segments)
 
     async def list_calendars(self, max_results: int | None = None) -> CalendarList:
         """List the calendars the user can see.

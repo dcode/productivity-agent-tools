@@ -20,6 +20,7 @@ from productivity_agent_tools.microsoft.models import (
     EventList,
     OutlookStatus,
     QueryResult,
+    WorkLocation,
 )
 from productivity_agent_tools.microsoft.odata import ODataQuery
 from productivity_agent_tools.microsoft.outlook import OutlookClient
@@ -44,7 +45,9 @@ INSTRUCTIONS: str = (
     "terminal, then continue. The one write, outlook_calendar_block_time, puts a private "
     "block with no attendees on the calendar (travel time, out of office); use it only when "
     "the user asks for that block on their calendar. Event addresses (address) are for "
-    "working out travel."
+    "working out travel. outlook_calendar_work_location says where the user works on a day "
+    "(office, remote, time off) as set in Outlook; it goes through the Outlook web app's own "
+    "gateway, so if it fails, carry on without it and ask the user where they are."
 )
 
 
@@ -175,6 +178,20 @@ def register_calendar_tools(
             max_chars: Cut the body here (default 20000, at most 500000).
         """
         return await calendar.get_event(event_id, max_chars)
+
+    @server.tool(annotations=READ)
+    @anticipated
+    async def outlook_calendar_work_location(day: str | None = None) -> WorkLocation:
+        """Say where the user works on a day (office, remote, time off), as Outlook shows it.
+
+        This is the work location of the user's working hours in Outlook. Remote
+        means away from the office, usually at home. A location the user gives you
+        wins over this one.
+
+        Args:
+            day: The day, such as 2026-12-18; leave out for today in the user's time zone.
+        """
+        return await calendar.work_location(day)
 
     @server.tool(annotations=WRITE)
     @anticipated

@@ -93,7 +93,9 @@ class ApiClient(Protocol):
         endpoint that changes nothing, such as a search.
 
         Args:
-            path: Request path relative to the base URL.
+            path: Request path relative to the base URL, or a full address for a read
+                that the same credential serves elsewhere on the server (such as a
+                GraphQL gateway beside a REST API).
             payload: JSON body describing what to read.
 
         Returns:

@@ -253,6 +253,9 @@ keeps writes behind a dry-run switch that is on by default.
 69. As a user, I want drives in the daily note by default, and on my Outlook calendar as
     out of office only when I ask, so that colleagues see me as away exactly when I mean
     them to.
+70. As a remote worker, I want plan-day to take where I work today from the work location I
+    set in Outlook, so that "I see you're working from home today" is right without my
+    keeping a second setting, and I only correct it when I am somewhere else.
 
 ## Implementation Decisions
 
@@ -747,6 +750,21 @@ keeps writes behind a dry-run switch that is on by default.
   guard). It goes through `write`, so `dry_run` holds it back; the agent is told to use it
   only when the user asks. Mail stays read-only. Event summaries also gained `address`
   (the location's `Address` parts on one line), which `calendarview` already returned.
+- **Work location from the web app's GraphQL gateway (2026-12-18).** Outlook REST v2.0
+  has no working-hours location, and Graph's is out of reach (see Travel specifics). A
+  capture of webmail (2026-12-18) showed it reading the location with a `WorkingHours`
+  query (`flexibleWorkingHoursView`, by mailbox and a time window) to
+  `/outlookgatewayb2/graphql` on the web app's server, with a bearer token of the same
+  client and audience as ours. So `outlook_calendar_work_location` sends that query
+  there, trimmed to the fields it uses, as a POST read through the adapter's `query`,
+  which now also takes a full address. The gateway defaults to `base_url`'s host and can
+  be set with `gateway_url` (the token goes there, so it is the user's to set, like
+  `base_url`). The mailbox is the `/me` address, read once. Confirmed live on
+  2026-12-18 (Remote and Office read back, bearer token alone). The web app's own query is
+  undocumented and may change; the tool's instructions say to carry on without it. The
+  web app also sets the location with an `UpdateFlexibleWorkingHoursLocation` mutation;
+  that is not used: plan-day only needs to read it, and a correction from the user is
+  planned around, not written back.
 - **Two products, one token.** Both set `token_name = "microsoft"` and
   `resolve_credential = microsoft_token`, so they share one keychain refresh-token
   session. Each is switched on by its own table (`[outlook_calendar]`, `[outlook_mail]`),
@@ -891,8 +909,9 @@ office when the user asks. Decisions, from the user's answers the same day:
   otherwise. Outlook's own work location (shown in webmail) is not read yet: Graph's
   `/me/settings/workHoursAndLocations` needs delegated `Calendars.Read`, which the webmail
   client cannot get on Graph (AADSTS65002, see ROADMAP.md), and the Graph client is
-  waiting on admin consent. The user will capture the call webmail itself makes; if it is
-  on the Outlook resource, a read can use the current sign-in.
+  waiting on admin consent. Since 2026-12-18 plan-day reads it first with
+  `outlook_calendar_work_location` (see Outlook REST specifics): office maps to the
+  `office` place, remote to `working_from`, time off is said and asked about.
 - **What counts as a drive**: events at a physical address (Outlook's `address`, else the
   location; the personal feed's location), not online meetings, rooms in the user's own
   building, or events marked free; vague locations are asked about.
