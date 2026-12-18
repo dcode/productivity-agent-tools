@@ -24,8 +24,9 @@ Last updated: 2026-12-18.
   - **Confirmed live (2026-12-18):** `call outlook_calendar_work_location` returned
     `remote`, then `office` after the user switched the day in webmail, as one 08:00-17:00
     segment each; the bearer token alone was enough.
-  - **Next:** run plan-day on a day with an in-person event and check that it names the
-    location from Outlook; then open a PR for this branch.
+  - **Used end to end (2026-12-18):** the user planned the day with plan-day: drive times,
+    and the drives blocked on the Outlook calendar as out of office.
+  - **Next:** open a PR for this branch.
 - **Drives in the day's plan (PR #32, merged 2026-12-18).** Asked for on 2026-12-18:
   plan-day should look at where events are (Outlook and the personal feed), suggest driving
   times, and block them; the user chose (same day): drives in the Obsidian daily note by
@@ -816,8 +817,10 @@ Last updated: 2026-12-18.
 These have automated tests but have never run against the live servers. Check each when the
 chance comes up and tick it here.
 
-- [ ] `travel_drive_time` against the real Routes API, and `outlook_calendar_block_time`
-      creating one private out-of-office block (see the entry under Where things stand)
+- [ ] `travel_drive_time` against the real Routes API: check that a plan's drive times came
+      from it, not the model's estimate (an estimate is marked "(estimate)")
+- [x] `outlook_calendar_block_time` creating private out-of-office blocks (2026-12-18, from
+      plan-day)
 - [x] `outlook_calendar_work_location` against the real gateway, and the shape of its
       answer (2026-12-18: Remote and Office both read back correctly)
 - [ ] `ics_calendar` against the real personal feed: `doctor`, then
