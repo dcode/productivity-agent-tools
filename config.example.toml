@@ -179,8 +179,37 @@ current-sprint = "assignee = currentUser() AND sprint in openSprints() ORDER BY 
 # base_url = "https://outlook-dod.office365.us/api/v2.0"
 # [outlook_calendar]
 # group = "microsoft"
+# Let outlook_calendar_block_time put blocks (such as drives) on the calendar.
+# dry_run = false
 # [outlook_mail]
 # group = "microsoft"
+
+# Optional: a personal calendar read from its private iCalendar feed, read-only,
+# so the agent plans around your personal events (docs/products/ics_calendar.md).
+# Off until this table exists. The feed's secret address is the credential: run
+# `productivity-agent-tools set-token ics_calendar` and paste it. It is only
+# ever sent to base_url, which this table must set itself.
+# [ics_calendar]
+# base_url = "https://calendar.google.com"   # scheme and host of the address
+# label = "Personal"
+# The zone a bare date in a request is read in. Default: this computer's.
+# time_zone = "America/Chicago"
+# default_max_results = 50
+
+# Optional: driving times, so the plan-day skill plans the drives to events at a
+# physical address (docs/products/travel.md). Off until this table exists. Needs
+# a routing service (Routes API) key: run `productivity-agent-tools set-token travel`.
+# [travel]
+# Where you work unless you say otherwise; drives start and end there. Default:
+# home, when there is a home place.
+# working_from = "home"
+# Minutes added to each drive for parking and walking in.
+# buffer_minutes = 10
+# Time drives in the traffic expected when they are driven.
+# traffic = true
+# [travel.places]
+# home = "12 Elm St, Springfield, IL 62701"
+# office = "400 Center Ave, Springfield, IL 62701"
 
 # Optional: ServiceNow (a helpdesk behind single sign-on). Off until this table
 # exists. There is no token: run `productivity-agent-tools login servicenow`,

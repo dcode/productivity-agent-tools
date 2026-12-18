@@ -6,7 +6,9 @@
 | [Bitbucket](bitbucket.md) | `[bitbucket]` | `bitbucket_` | branches, pull-request comments, reviews |
 | [Confluence](confluence.md) | `[confluence]` | `confluence_` | creating and editing pages |
 | [ServiceNow](servicenow.md) | `[servicenow]` | `servicenow_` | new incidents, catalog requests |
-| [Outlook mail and calendar](outlook.md) | `[outlook_mail]`, `[outlook_calendar]` | `outlook_mail_`, `outlook_calendar_` | none |
+| [Outlook mail and calendar](outlook.md) | `[outlook_mail]`, `[outlook_calendar]` | `outlook_mail_`, `outlook_calendar_` | blocking time on the calendar |
+| [Personal calendar](ics_calendar.md) (iCalendar feed) | `[ics_calendar]` | `ics_calendar_` | none |
+| [Driving times](travel.md) | `[travel]` | `travel_` | none |
 | [Obsidian](obsidian.md) | `[obsidian]` | `obsidian_` | task notes, scheduling, sections of daily and other notes |
 
 Each tool is offered only when its product is configured. With both Jira and

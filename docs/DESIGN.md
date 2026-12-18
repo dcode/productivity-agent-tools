@@ -235,6 +235,25 @@ keeps writes behind a dry-run switch that is on by default.
     (feature, bugfix, hotfix, release or custom), named the way Bitbucket names it, so that
     starting work is one request and the branch shows up on the issue.
 
+### Personal calendar
+
+65. As a user whose work calendar refuses to subscribe to an outside calendar, I want the
+    agent to read my personal calendar's private iCalendar feed and plan my day around its
+    events, so that work is not scheduled over personal commitments.
+66. As a user, I want the feed's secret address kept like a token (keychain, never logged,
+    never shown to the agent, only sent to the host I configured), and I want the agent
+    told not to copy personal event details into work notes or messages, so that reading
+    it at work exposes no more than the scheduling needs.
+67. As a user, I want plan-day to find the events at a physical address, in both calendars,
+    and plan the drive to and from each in the traffic expected, so that I leave on time
+    and no work is planned into the drive.
+68. As a remote worker, I want plan-day to say where it assumes I am working today and
+    time the drives from there, so that I can say "I'm at the office today" when I approve
+    the plan and have the drives worked out again.
+69. As a user, I want drives in the daily note by default, and on my Outlook calendar as
+    out of office only when I ask, so that colleagues see me as away exactly when I mean
+    them to.
+
 ## Implementation Decisions
 
 ### Overall shape
@@ -714,12 +733,20 @@ keeps writes behind a dry-run switch that is on by default.
 
 ### Outlook REST specifics (the Microsoft stopgap)
 
-- Two read-only products, `outlook_calendar` and `outlook_mail`, over the Outlook REST
+- Two products, `outlook_calendar` and `outlook_mail`, over the Outlook REST
   API v2.0 (`outlook-dod.office365.us/api/v2.0`). They are the stopgap described under
   Roadmap and ROADMAP.md: the real target is Microsoft Graph behind MSAL once admin
-  consent lands, so these are kept thin and swappable. **GET only**, by discipline: the
-  harvested token carries `Mail.ReadWrite`/`Calendars.ReadWrite` (no read-only scope
-  exists to request), so the adapter stays read-only the way writes stay behind `dry_run`.
+  consent lands, so these are kept thin and swappable. The harvested token carries
+  `Mail.ReadWrite`/`Calendars.ReadWrite` (no read-only scope exists to request). They
+  were GET-only by discipline until 2026-12-18; see the next point.
+- **One calendar write, `outlook_calendar_block_time` (2026-12-18), asked for by the
+  user** to block drives as out of office. It is kept as narrow as the need: a `POST
+  /me/events` with no attendees (so it can never send an invitation), `Sensitivity
+  Private`, no reminder, `ShowAs` only `Oof` or `Busy`, and nothing is sent when an event
+  with the same subject, start and end is already there (beside the 30-second repeat
+  guard). It goes through `write`, so `dry_run` holds it back; the agent is told to use it
+  only when the user asks. Mail stays read-only. Event summaries also gained `address`
+  (the location's `Address` parts on one line), which `calendarview` already returned.
 - **Two products, one token.** Both set `token_name = "microsoft"` and
   `resolve_credential = microsoft_token`, so they share one keychain refresh-token
   session. Each is switched on by its own table (`[outlook_calendar]`, `[outlook_mail]`),
@@ -800,6 +827,77 @@ keeps writes behind a dry-run switch that is on by default.
   not name in PascalCase (seen live 2026-11-19; `$select` accepts either spelling, but
   results carry `iCalUId`). Reading `ICalUId` found nothing, so the first live sync made no
   meeting notes; the test data had been written with the wrong spelling too.
+
+### iCalendar feed specifics
+
+Asked for on 2026-12-18: the work Outlook will not subscribe to an `.ics` calendar, so the
+personal calendar's private feed is read here instead and the plan-day skill plans around it.
+
+- **A product of its own, `ics_calendar`, not part of `outlook_calendar`.** It has nothing
+  of Microsoft's: another host, another credential, no sign-in. Its name says the format,
+  not the service, since any calendar that publishes a private feed works.
+- **The secret address is the credential, resolved like a token** (`set-token
+  ics_calendar`, `ICS_CALENDAR_TOKEN`, `token_cmd`, env file, keychain). A private feed has
+  no header to authenticate with: the secret is in its path. Putting it in the config
+  would leave a secret in a plain file; putting it in `base_url` would print it in every
+  connectivity error. The resolver hands the address to the adapter through the
+  `HeaderProvider` mapping under `FEED_ADDRESS`, a key the adapter reads and never sends.
+- **`FeedAdapter` implements `ApiClient` itself instead of subclassing `HttpAdapter`**,
+  because `HttpAdapter` logs the request path at debug level and names it in errors. The
+  feed adapter logs and reports the host alone, does not follow redirects (a redirect
+  names only the target's host), and fetches the address only when it starts with the
+  table's own `base_url` plus `/`, so the secret never goes to another host. The table must
+  set `base_url` itself; a top-level one is another service's. `webcal://` is read as
+  `https://`. `get`, `query` and a write outside dry-run are refused: there is nothing else
+  to read and nothing to write.
+- **Parsing and recurrences: `icalendar` and `recurring-ical-events`.** Expanding RRULE,
+  RDATE, EXDATE and moved occurrences correctly is the hard part, and that library does it
+  and applies `X-WR-TIMEZONE` (which some services use to give floating times a zone). Both
+  ship type information. A broken series is skipped rather than failing the whole feed.
+  The feed is read whole on every call; there is no cache (see the roadmap).
+- **Results match the Outlook calendar's habits**: times in UTC, dates for all-day events,
+  earliest first, a row cap. Canceled events are left out; `busy` is false for events
+  marked free (`TRANSP:TRANSPARENT`), so the planner does not block time for them.
+- **Not a `MeetingSource`.** The Obsidian sync would otherwise make meeting notes for
+  personal events in the work vault. The events are for planning around, so the product's
+  instructions tell the agent to keep their details out of work notes, issues, pages and
+  messages, and the plan-day skill writes each as "Personal (busy)". Making meeting notes
+  from the feed could become a setting if wanted.
+- **`RemoteProduct.token_label`** (default "personal access token") lets `set-token` ask
+  for a "secret address" instead; the CLI still names no product.
+
+### Travel specifics
+
+Asked for on 2026-12-18: plan-day should look at where events are, in both calendars,
+and plan the drives, in the daily note by default and on the Outlook calendar as out of
+office when the user asks. Decisions, from the user's answers the same day:
+
+- **A product of its own, `travel`**, with the user's named places (`[travel.places]`)
+  and `working_from` (default `home`, since the user is a remote worker), and two reads:
+  `travel_status` and `travel_drive_time`.
+- **Driving times from a routing service, with the model's estimate as the fallback.**
+  The Routes API (`computeRoutes`) was chosen because it takes addresses as written (no
+  geocoding step), times drives in the traffic expected at a departure time, and a day's
+  planning is a handful of requests. Its key is a token (`set-token travel`) sent in
+  `X-Goog-Api-Key`; the field mask the service requires is sent on every request by the
+  adapter. Addresses travel only in the request body, which is never logged. When the
+  tool fails or the product is off, the agent is told to estimate and say so.
+- **"Arrive by" takes two requests**: the typical time first, then the traffic-aware drive
+  leaving that long before the arrival. The service only takes a departure time for
+  driving, and refuses one in the past, so a past time is timed in today's traffic now and
+  the result says which (`traffic_for`).
+- **Where the user is today: `working_from`, confirmed in the plan.** The agent states its
+  assumption when it proposes the plan, and works the drives out again if the user says
+  otherwise. Outlook's own work location (shown in webmail) is not read yet: Graph's
+  `/me/settings/workHoursAndLocations` needs delegated `Calendars.Read`, which the webmail
+  client cannot get on Graph (AADSTS65002, see ROADMAP.md), and the Graph client is
+  waiting on admin consent. The user will capture the call webmail itself makes; if it is
+  on the Outlook resource, a read can use the current sign-in.
+- **What counts as a drive**: events at a physical address (Outlook's `address`, else the
+  location; the personal feed's location), not online meetings, rooms in the user's own
+  building, or events marked free; vague locations are asked about.
+- **Privacy**: a drive to a personal event is "Travel (personal)" in the daily note and
+  "Out of office" on the Outlook calendar, never its title.
 
 ### Obsidian specifics
 

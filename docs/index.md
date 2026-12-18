@@ -11,7 +11,9 @@ consent-banner proxy, and it runs on the same laptop as the agent.
 | [Bitbucket](products/bitbucket.md) (Data Center) | reads, plus branches, pull-request comments and reviews | personal access token |
 | [Confluence](products/confluence.md) (Data Center) | reads and search, plus creating and editing pages | personal access token |
 | [ServiceNow](products/servicenow.md) | your incidents and requests, plus opening incidents and requesting catalog items | browser sign-in (`login servicenow`) |
-| [Outlook mail and calendar](products/outlook.md) | reads only | browser sign-in (`login microsoft`) |
+| [Outlook mail and calendar](products/outlook.md) | reads, plus blocking time on the calendar | browser sign-in (`login microsoft`) |
+| [Personal calendar](products/ics_calendar.md) (iCalendar feed) | reads only, to plan around | the feed's secret address (`set-token ics_calendar`) |
+| [Driving times](products/travel.md) | drive times in traffic between your places and appointments | a routing service API key (`set-token travel`) |
 | [Obsidian](products/obsidian.md) vault | task notes, meeting notes and daily notes: reads, writes and a sync from the products above | none: a folder on this machine |
 
 Each product is switched on by its own table in the config file, and only the

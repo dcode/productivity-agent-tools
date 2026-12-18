@@ -196,7 +196,7 @@ def test_set_token_stores_what_was_typed(
     assert "BITBUCKET_TOKEN" in out and "s3cret" not in out
 
 
-@pytest.mark.parametrize("answer", ["3", "jira", " JIRA "])
+@pytest.mark.parametrize("answer", ["4", "jira", " JIRA "])
 def test_set_token_with_no_name_asks_which_one(
     answer: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -209,7 +209,7 @@ def test_set_token_with_no_name_asks_which_one(
     assert keychain.stored == [("jira", "tok")]
     listing = capsys.readouterr().out
     assert "1. bitbucket: Bitbucket personal access token" in listing
-    assert "4. microsoft: Outlook Calendar, Outlook Mail: a refresh token" in listing
+    assert "5. microsoft: Outlook Calendar, Outlook Mail: a refresh token" in listing
     assert "servicenow" not in listing  # signs in through the browser; nothing to store
 
 
@@ -233,7 +233,7 @@ def test_set_token_without_a_terminal_lists_instead_of_asking(
         cli.set_token()
     err = capsys.readouterr().err
     assert "Name the token to store, such as 'set-token bitbucket'" in err
-    assert "3. jira: Jira personal access token" in err
+    assert "4. jira: Jira personal access token" in err
 
 
 def test_set_token_refuses_empty_input(monkeypatch: pytest.MonkeyPatch, keychain: Keychain) -> None:
@@ -563,8 +563,8 @@ async def test_no_configured_product_is_reported_not_served(
     empty = make_settings(products={})
     with pytest.raises(
         ConfigError,
-        match=r"Add a \[bitbucket\], \[confluence\], \[jira\], \[obsidian\], "
-        r"\[outlook_calendar\], \[outlook_mail\] or \[servicenow\] table",
+        match=r"Add a \[bitbucket\], \[confluence\], \[ics_calendar\], \[jira\], \[obsidian\], "
+        r"\[outlook_calendar\], \[outlook_mail\], \[servicenow\] or \[travel\] table",
     ):
         await cli._serve(empty)
     with pytest.raises(ConfigError, match="No product is configured"):

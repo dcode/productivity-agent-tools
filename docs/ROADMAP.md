@@ -3,10 +3,67 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-17.
+Last updated: 2026-12-18.
 
 ## Where things stand
 
+- **Drives in the day's plan (branch `claude/gracious-fermi-no0p2i`, PR #32, 2026-12-18).
+  Start here.** Asked for on 2026-12-18: plan-day should look at where events are (Outlook
+  and the personal feed), suggest driving times, and block them; the user chose (same day):
+  drives in the Obsidian daily note by default, on the Outlook calendar as out of office
+  only when asked; a routing API with the model's estimate as fallback; home and office in
+  config, with Outlook's work location wanted; physical addresses only. Built:
+  - New read-only product `travel` (`src/productivity_agent_tools/travel/`):
+    `travel_status` and `travel_drive_time` (Routes API `computeRoutes`, traffic for the
+    departure, `leave_by` for an `arrive_by`, `buffer_minutes`), places in
+    `[travel.places]`, `working_from` (default `home`), key via `set-token travel`.
+  - `outlook_calendar_block_time`: the first Outlook write. A private block with no
+    attendees, `Oof` or `Busy`, not sent again when already there, behind `dry_run`.
+    Outlook events now carry `address`.
+  - plan-day (recipe and skill): a travel step that says where it assumes the user is
+    ("working from home today, so the drive ... is 32 minutes"), adds drive blocks, falls
+    back to estimates, and blocks on Outlook only when asked.
+  - Design and reasons: DESIGN.md, Travel specifics and Outlook REST specifics. Docs:
+    `docs/products/travel.md`, `docs/products/outlook.md`. Fully unit tested.
+  - **Work location from Outlook: waiting on a capture by the user.** Graph's
+    `/me/settings/workHoursAndLocations` needs delegated `Calendars.Read`, which the
+    webmail client cannot get on Graph (AADSTS65002, see "Microsoft Graph" under Later);
+    the admin-consent request for the Graph client expired unreviewed on 2026-12-17. The
+    user's management supports the work; re-filing the consent request is the way to
+    Graph. Webmail shows the work location, so the user will capture its call (developer
+    tools, Network): method, host, path and query; the token's `aud` (decode it locally
+    with `scripts/ms_graph_token_probe.py`, never paste it); one response with names
+    redacted. If it is on the Outlook resource, add a read such as
+    `outlook_calendar_work_location` and have plan-day use it before `working_from`.
+  - **Next (on the work laptop):** create a Routes API key (`set-token travel`), add
+    `[travel]` with home and office, `doctor`; check the network reaches
+    `routes.googleapis.com`. `call travel_drive_time destination=office
+    arrive_by=<tomorrow 09:00>`; `call outlook_calendar_list_events` on a day with an
+    in-person event and check `address`; `call outlook_calendar_block_time` in dry run,
+    then once with `[outlook_calendar] dry_run = false` and look at the event in
+    Outlook (private, out of office, no attendees). Then run plan-day.
+  - **Ideas, not started:** chain drives between back-to-back events by place rather than
+    leaving it to the model; remember which locations are "in the building".
+- **Personal calendar from a private iCalendar feed (same branch and PR, 2026-12-18).**
+  Asked for on 2026-12-18: Outlook at work will not subscribe to an `.ics` calendar, and
+  the user wants the personal Gmail calendar's events in their schedule. New read-only
+  product `ics_calendar` (`src/productivity_agent_tools/ics/`): `ics_calendar_status` and
+  `ics_calendar_list_events` (recurrences expanded, canceled events dropped, UTC times,
+  `busy` false for free events). The feed's secret address is stored with `set-token
+  ics_calendar` and is never logged or shown; design and reasons in DESIGN.md, iCalendar
+  feed specifics. The plan-day recipe and skill now list the personal events beside the
+  Outlook meetings and write them into the daily note as "Personal (busy)". New
+  dependencies: `icalendar`, `recurring-ical-events`. Docs:
+  `docs/products/ics_calendar.md`. Fully unit tested against a fake feed.
+  - **Next (on the work laptop):** copy the calendar's "Secret address in iCal format",
+    add `[ics_calendar]` with `base_url = "https://calendar.google.com"`, run `set-token
+    ics_calendar`, then `doctor`. Check the work network reaches that host (a proxy may
+    block it or re-sign its certificate; `ca_bundle` covers the latter), then
+    `call ics_calendar_list_events` for a week with a recurring event, an all-day event and
+    a free event, and compare with the calendar. Then run plan-day once.
+  - **Ideas, not started:** a short cache of the parsed feed if plan-day's calls feel slow;
+    several feeds (family, sports) in one table; an opt-in to make meeting notes from the
+    feed; a "busy blocks only" setting that hides titles from the model as well.
 - **codespell for American English (branch `claude/upbeat-goldberg-qr9s94`, PR #31, 2026-12-12;
   rebased on `main` 2026-12-13).** The hook and `.codespell-en-us.txt` from dcode/skills
   (`uv.lock` and the dictionary excluded). Prose, comments, docstrings, report text and
@@ -725,6 +782,9 @@ Last updated: 2026-12-17.
 - [x] CLI: `serve`, `doctor`, `set-token` (asks which when unnamed), `login`, `export-ca`,
       `call` (with `--field`), `configure-agent` (Goose)
 - [x] Plugin for Claude Code and Goose, installed from GitHub, with the recipes as skills
+- [x] Personal calendar from a private iCalendar feed (`ics_calendar`, read-only), planned
+      around by the plan-day skill
+- [x] Drives in the day's plan: `travel` (driving times) and `outlook_calendar_block_time`
 - [x] Token sources: environment, `token_cmd`, env file, keychain; command and file set
       per product, per group or at the top; `$VAR` and `~` expanded
 - [x] Project: hatch, uv, ruff, ty, rumdl, taplo, pre-commit, CI on Linux and macOS, tag
@@ -746,6 +806,10 @@ Last updated: 2026-12-17.
 These have automated tests but have never run against the live servers. Check each when the
 chance comes up and tick it here.
 
+- [ ] `travel_drive_time` against the real Routes API, and `outlook_calendar_block_time`
+      creating one private out-of-office block (see the entry under Where things stand)
+- [ ] `ics_calendar` against the real personal feed: `doctor`, then
+      `call ics_calendar_list_events` over a week with recurring, all-day and free events
 - [ ] Jira comments: run `call jira_get_issue key=<ISSUE>` on an issue that has comments and
       compare the result with the browser
 - [ ] Bitbucket pull-request comments: run `call bitbucket_get_pull_request` on a pull
