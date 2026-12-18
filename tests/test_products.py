@@ -35,6 +35,7 @@ from productivity_agent_tools.products import (
 )
 from productivity_agent_tools.server import Connected, build_server
 from productivity_agent_tools.servicenow.product import PRODUCT as SERVICENOW
+from productivity_agent_tools.travel.product import PRODUCT as TRAVEL
 
 
 def test_the_built_in_products_and_integration_are_installed() -> None:
@@ -47,6 +48,7 @@ def test_the_built_in_products_and_integration_are_installed() -> None:
         "outlook_calendar": OUTLOOK_CALENDAR,
         "outlook_mail": OUTLOOK_MAIL,
         "servicenow": SERVICENOW,
+        "travel": TRAVEL,
     }
     assert installed_integrations() == (INTEGRATION,)
     assert (OUTLOOK_CALENDAR.token, OUTLOOK_MAIL.token) == ("microsoft", "microsoft")

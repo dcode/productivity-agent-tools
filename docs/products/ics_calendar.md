@@ -65,8 +65,9 @@ in `time_zone`.
 The agent is told that these events are private: to use them only to schedule
 around, and never to copy their titles or places into work notes, issues, pages
 or messages. The `plan-day` skill writes each one into the daily note as
-"Personal (busy)" with its times. The Obsidian sync makes no meeting notes from
-the feed.
+"Personal (busy)" with its times, and the drive to one (see
+[Driving times](travel.md)) as "Travel (personal)". The Obsidian sync makes no
+meeting notes from the feed.
 
 The titles still reach the model while it plans, as everything a tool returns
 does. If that is not acceptable where you work, leave the table out.

@@ -1,8 +1,10 @@
-"""The read-only ``outlook_calendar`` product: Microsoft 365 calendar reads.
+"""The ``outlook_calendar`` product: Microsoft 365 calendar reads, and blocking time.
 
 One of the two Outlook products of the Microsoft stopgap (see docs/ROADMAP.md).
-It shares the ``microsoft`` keychain token with ``outlook_mail`` and reads the
-Outlook REST API v2.0. Every tool here is a read; there are no writes.
+It shares the ``microsoft`` keychain token with ``outlook_mail`` and uses the
+Outlook REST API v2.0. Every tool but one is a read. The write,
+``outlook_calendar_block_time``, makes an event with no attendees (such as travel
+time), and dry-run blocks it like every other write.
 """
 
 from collections.abc import AsyncIterator
@@ -12,6 +14,7 @@ from mcp.server.mcpserver import MCPServer
 from productivity_agent_tools.microsoft.calendar_client import OutlookCalendarClient
 from productivity_agent_tools.microsoft.credentials import microsoft_token
 from productivity_agent_tools.microsoft.models import (
+    BlockedTime,
     CalendarList,
     Event,
     EventList,
@@ -27,7 +30,9 @@ from productivity_agent_tools.microsoft.outlook_settings import (
 from productivity_agent_tools.microsoft.reads import status
 from productivity_agent_tools.payload import text
 from productivity_agent_tools.products import RemoteProduct, ToolContext
-from productivity_agent_tools.tooling import READ, anticipated
+from productivity_agent_tools.repeats import RepeatGuard
+from productivity_agent_tools.tooling import READ, WRITE, anticipated
+from productivity_agent_tools.writes import once
 
 INSTRUCTIONS: str = (
     "The outlook_calendar_ tools read the user's Microsoft 365 calendar (events and "
@@ -36,12 +41,18 @@ INSTRUCTIONS: str = (
     "window (about 18 hours on some tenants); outlook_calendar_status says when it ends. "
     "When an outlook_calendar_ tool reports that the sign-in has expired or cannot be found, "
     "do not retry: ask the user to run 'productivity-agent-tools login microsoft' in a "
-    "terminal, then continue."
+    "terminal, then continue. The one write, outlook_calendar_block_time, puts a private "
+    "block with no attendees on the calendar (travel time, out of office); use it only when "
+    "the user asks for that block on their calendar. Event addresses (address) are for "
+    "working out travel."
 )
 
 
 def register_calendar_tools(
-    server: MCPServer, calendar: OutlookCalendarClient, context: ToolContext
+    server: MCPServer,
+    calendar: OutlookCalendarClient,
+    context: ToolContext,
+    repeats: RepeatGuard[BlockedTime] | None = None,
 ) -> None:
     """Add the Outlook calendar tools to a server.
 
@@ -49,7 +60,9 @@ def register_calendar_tools(
         server: The MCP server to add tools to.
         calendar: The calendar client the tools call.
         context: Dry-run and token source for the status tool.
+        repeats: Suppresses identical writes made close together; a new one by default.
     """
+    guard = repeats if repeats is not None else RepeatGuard[BlockedTime]()
 
     @server.tool(annotations=READ)
     @anticipated
@@ -162,6 +175,31 @@ def register_calendar_tools(
             max_chars: Cut the body here (default 20000, at most 500000).
         """
         return await calendar.get_event(event_id, max_chars)
+
+    @server.tool(annotations=WRITE)
+    @anticipated
+    async def outlook_calendar_block_time(
+        subject: str, start: str, end: str, show_as: str = "Oof", note: str | None = None
+    ) -> BlockedTime:
+        """Block time on the user's Outlook calendar, such as the drive to an appointment.
+
+        Only when the user asks for the block on their calendar. It makes a private
+        event with no attendees and no reminder, so nobody is invited or told. If an
+        event with the same subject and times is already there, nothing is sent. In
+        dry run nothing is created: say so.
+
+        Args:
+            subject: What the block is, such as "Travel to dentist" or "Out: dentist".
+            start: When it starts, such as 2026-12-18T14:15; without an offset it is in
+                the user's time zone.
+            end: When it ends.
+            show_as: "Oof" (out of office, the default) or "Busy".
+            note: Text for the event's body, such as the route and drive time.
+        """
+        signature = ("block_time", subject.strip(), start.strip(), end.strip(), show_as.strip())
+        return await once(
+            guard, signature, lambda: calendar.block_time(subject, start, end, show_as, note)
+        )
 
 
 async def doctor(calendar: OutlookCalendarClient) -> AsyncIterator[str]:

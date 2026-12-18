@@ -10,10 +10,10 @@ them, win over the file.
 
 A product is switched on by having its table in the config: `[jira]`,
 `[bitbucket]`, `[confluence]`, `[servicenow]`, `[outlook_mail]`,
-`[outlook_calendar]` or `[ics_calendar]`. Without its table a product's tools are not offered and
-it needs no credential. An empty table turns a product on with its defaults, and
-at least one product must be configured. A table naming no installed product is
-an error, so a typo is caught.
+`[outlook_calendar]`, `[ics_calendar]` or `[travel]`. Without its table a
+product's tools are not offered and it needs no credential. An empty table turns
+a product on with its defaults, and at least one product must be configured. A
+table naming no installed product is an error, so a typo is caught.
 
 ## One host or several
 
@@ -95,8 +95,9 @@ Cookie values are never logged or shown to the agent; only their names are.
 | `dry_run` | `true` | Write tools return the request they *would* send and send nothing |
 
 Set it in the config (`true`/`false` or `1`/`0`) or per run with `--dry-run` /
-`--no-dry-run`. The Outlook, personal calendar and ServiceNow tools only read,
-so it does not affect them.
+`--no-dry-run`. The Outlook calendar's one write (blocking time) follows it;
+the other Outlook tools and the personal calendar and driving-time tools only
+read.
 
 A product's own table can set `dry_run` too, which wins over the top level for
 that product only. Keep writes blocked everywhere but one product:

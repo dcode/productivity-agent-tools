@@ -10,7 +10,7 @@ from ruamel.yaml import YAML
 ROOT = Path(__file__).resolve().parent.parent
 RECIPES = sorted((ROOT / "contrib" / "goose").glob("*.yaml"))
 TOOL = re.compile(
-    r"\b((?:obsidian|jira|bitbucket|outlook_calendar|outlook_mail|ics_calendar|servicenow)"
+    r"\b((?:obsidian|jira|bitbucket|outlook_calendar|outlook_mail|ics_calendar|travel|servicenow)"
     r"_[a-z][a-z_]*[a-z])\b"
 )
 DEFINED = re.compile(r"async def ([a-z]+_[a-z_]+)\(")

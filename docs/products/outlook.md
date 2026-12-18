@@ -1,7 +1,9 @@
 # Outlook mail and calendar
 
-Read-only Microsoft 365 mail and calendar over the Outlook REST API. There are
-no Outlook writes. The two products share one Microsoft sign-in.
+Microsoft 365 mail and calendar over the Outlook REST API, read-only but for one
+calendar write: blocking time (such as the drive to an appointment), which
+`dry_run` holds back like every write. The two products share one Microsoft
+sign-in.
 
 This uses the Outlook REST API v2.0 and the refresh token of the organization's
 webmail app, as a stopgap until a proper Microsoft Graph client is approved for
@@ -113,6 +115,23 @@ for the token response saved from the browser's developer tools.
 | `outlook_calendar_list_events` | read | Events in a date range (default the next seven days), recurrences expanded, times in UTC, each with its `ical_uid`, series, your response and join link |
 | `outlook_calendar_query_events` | read | OData query over events (recurring meetings as one series) |
 | `outlook_calendar_get_event` | read | One event with attendees, their responses and the body as text |
+| `outlook_calendar_block_time` | write | A private block with no attendees (so nobody is invited), shown as out of office or busy; skipped when the same block is already there |
+
+Each event also carries its location's street `address`, when Outlook has one,
+for working out [driving times](travel.md).
+
+### Blocking time
+
+The agent uses `outlook_calendar_block_time` only when you ask for a block on your
+calendar; the `plan-day` skill puts drives in the daily note otherwise. While
+`dry_run` is on (the default) it shows the event it would create. To let it
+write, turn writes on for the calendar alone:
+
+```toml
+[outlook_calendar]
+group = "microsoft"
+dry_run = false
+```
 
 ## OData queries
 

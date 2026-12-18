@@ -1,19 +1,26 @@
-"""Read-only calendar operations on the Outlook REST API v2.0.
+"""Calendar operations on the Outlook REST API v2.0: reads, and blocking time.
 
 Events in a date range come from ``calendarview``, which expands recurring
 series into their occurrences, so "what is on my calendar this week" returns
 the actual meetings rather than the recurrence masters that ``/me/events``
 would give.
+
+The one write is ``block_time``: an event with no attendees, so it never sends
+an invitation, shown as out of office or busy and marked private. It goes
+through the adapter's ``write``, so dry-run blocks it.
 """
 
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
+
+from pydantic import JsonValue
 
 from productivity_agent_tools.api import ApiClient
 from productivity_agent_tools.capabilities import SourcedMeeting
 from productivity_agent_tools.errors import AgentToolsError
 from productivity_agent_tools.microsoft.models import (
     Attendee,
+    BlockedTime,
     Calendar,
     CalendarList,
     Event,
@@ -37,12 +44,57 @@ from productivity_agent_tools.microsoft.reads import (
     time_slot,
 )
 from productivity_agent_tools.payload import JsonObject, as_object, text
+from productivity_agent_tools.timezones import local_zone
+from productivity_agent_tools.writes import report
 
 DEFAULT_WINDOW_DAYS: int = 7
 _EVENT_ORDER: str = "Start/DateTime"
 _MEETING_PAGE: int = 100
 _MEETING_PAGES: int = 10
 """Most pages ``my_meetings`` reads: 1,000 events, more than a few weeks of anyone's."""
+SHOW_AS: tuple[str, ...] = ("Oof", "Busy")
+"""How a block may show the user's time: out of office, or busy."""
+_ADDRESS_PARTS: tuple[str, ...] = ("Street", "City", "State", "PostalCode", "CountryOrRegion")
+
+
+def _address(item: JsonObject) -> str | None:
+    """Write an event location's street address on one line.
+
+    Args:
+        item: One decoded event object.
+
+    Returns:
+        The address's parts joined by commas, or None when it has none.
+    """
+    parts = [text(item, "Location", "Address", part) for part in _ADDRESS_PARTS]
+    joined = ", ".join(part for part in parts if part)
+    return joined or None
+
+
+def _when(value: str, name: str) -> datetime:
+    """Read a block's start or end: a date-time, in the user's zone unless it has an offset.
+
+    Args:
+        value: An ISO 8601 date-time, such as ``2026-12-18T14:15``.
+        name: The argument's name, for the error message.
+
+    Returns:
+        The time, in UTC.
+
+    Raises:
+        AgentToolsError: If it is not a date-time.
+    """
+    cleaned = value.strip()
+    try:
+        if "T" not in cleaned and " " not in cleaned:
+            raise ValueError(cleaned)
+        moment = datetime.fromisoformat(cleaned)
+    except ValueError:
+        raise AgentToolsError(
+            f"{name} must be a date and time, such as 2026-12-18T14:15, got {value!r}."
+        ) from None
+    aware = moment if moment.tzinfo else moment.replace(tzinfo=local_zone())
+    return aware.astimezone(UTC)
 
 
 def _bound(value: str | None, default: datetime, *, end_of_day: bool) -> str:
@@ -269,6 +321,86 @@ class OutlookCalendarClient:
             max_chars=clamp_chars(max_chars),
         )
 
+    async def block_time(
+        self, subject: str, start: str, end: str, show_as: str = "Oof", note: str | None = None
+    ) -> BlockedTime:
+        """Put a block on the calendar, such as the drive to an appointment.
+
+        The event has no attendees, so no invitation is sent; it is private and has
+        no reminder. When an event with the same subject, start and end is already
+        there, nothing is sent and that one is returned.
+
+        Args:
+            subject: What the block is, such as "Travel to dentist".
+            start: When it starts, a date-time; without an offset, in the user's zone.
+            end: When it ends.
+            show_as: ``Oof`` (out of office) or ``Busy``.
+            note: Text for the event's body, or None.
+
+        Returns:
+            What was, or in dry run would be, created.
+
+        Raises:
+            AgentToolsError: If an argument is invalid or the request fails.
+        """
+        title = subject.strip()
+        if not title:
+            raise AgentToolsError("Give the block a subject, such as 'Travel to dentist'.")
+        status = next((s for s in SHOW_AS if s.lower() == show_as.strip().lower()), None)
+        if status is None:
+            raise AgentToolsError(f"show_as must be one of {', '.join(SHOW_AS)}, got {show_as!r}.")
+        begins, finishes = _when(start, "start"), _when(end, "end")
+        if finishes <= begins:
+            raise AgentToolsError("The block's end must be after its start.")
+        stamp = "%Y-%m-%dT%H:%M:%S"
+        start_utc, end_utc = begins.strftime(stamp), finishes.strftime(stamp)
+        times = {
+            "subject": title,
+            "start": f"{start_utc}Z",
+            "end": f"{end_utc}Z",
+            "show_as": status,
+        }
+        params: dict[str, str | int] = {
+            "startDateTime": f"{start_utc}Z",
+            "endDateTime": f"{end_utc}Z",
+            "$top": _MEETING_PAGE,
+        }
+        for item in odata_items(await self._api.get("/me/calendarview", params)):
+            event = self._summary(item)
+            same_times = (_utc(event.start), _utc(event.end)) == (begins, finishes)
+            if same_times and (event.subject or "").strip() == title:
+                return BlockedTime(
+                    action="block_time",
+                    sent=False,
+                    dry_run=False,
+                    request={"method": "POST", "path": "/me/events", "body": {}},
+                    message=f"'{title}' is already on the calendar at these times; nothing was "
+                    "sent.",
+                    event_id=event.id,
+                    web_link=event.web_link,
+                    already_there=True,
+                    **times,
+                )
+        payload: dict[str, JsonValue] = {
+            "Subject": title,
+            "Body": {"ContentType": "Text", "Content": (note or "").strip()},
+            "Start": {"DateTime": start_utc, "TimeZone": "UTC"},
+            "End": {"DateTime": end_utc, "TimeZone": "UTC"},
+            "ShowAs": status,
+            "Sensitivity": "Private",
+            "IsReminderOn": False,
+        }
+        outcome = await self._api.write("POST", "/me/events", payload)
+        done = f"Blocked {start_utc}Z to {end_utc}Z on the Outlook calendar as {status}: '{title}'."
+        return BlockedTime.model_validate(
+            {
+                **report("block_time", "Outlook", outcome, done),
+                "event_id": text(outcome.response, "Id"),
+                "web_link": text(outcome.response, "WebLink"),
+                **times,
+            }
+        )
+
     def _summary(self, item: JsonObject) -> EventSummary:
         """Build the compact view of an event.
 
@@ -285,6 +417,7 @@ class OutlookCalendarClient:
             end=time_slot(item, "End"),
             is_all_day=flag(item, "IsAllDay"),
             location=text(item, "Location", "DisplayName"),
+            address=_address(item),
             organizer=email_ref(item, "Organizer"),
             show_as=text(item, "ShowAs"),
             is_cancelled=flag(item, "IsCancelled"),

@@ -84,7 +84,8 @@ without redeeming it once first). The older `login-microsoft` does the same and
 is deprecated.
 
 `set-token ics_calendar` stores a calendar feed's secret address rather than a
-token; see [Personal calendar](products/ics_calendar.md).
+token; see [Personal calendar](products/ics_calendar.md). `set-token travel`
+stores the routing service's API key; see [Driving times](products/travel.md).
 
 ServiceNow has no token to store: use `login servicenow`.
 

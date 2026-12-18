@@ -744,7 +744,8 @@ def test_set_token_rejects_unknown_products(capsys: pytest.CaptureFixture[str]) 
         cli.set_token("gitlab")
     assert info.value.code == 1
     assert (
-        "Tokens: bitbucket, confluence, ics_calendar, jira, microsoft." in capsys.readouterr().err
+        "Tokens: bitbucket, confluence, ics_calendar, jira, microsoft, travel."
+        in capsys.readouterr().err
     )
 
 

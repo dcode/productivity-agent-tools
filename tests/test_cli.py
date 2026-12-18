@@ -564,7 +564,7 @@ async def test_no_configured_product_is_reported_not_served(
     with pytest.raises(
         ConfigError,
         match=r"Add a \[bitbucket\], \[confluence\], \[ics_calendar\], \[jira\], \[obsidian\], "
-        r"\[outlook_calendar\], \[outlook_mail\] or \[servicenow\] table",
+        r"\[outlook_calendar\], \[outlook_mail\], \[servicenow\] or \[travel\] table",
     ):
         await cli._serve(empty)
     with pytest.raises(ConfigError, match="No product is configured"):

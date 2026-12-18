@@ -9,6 +9,8 @@ filter or select.
 
 from pydantic import BaseModel, Field, JsonValue
 
+from productivity_agent_tools.writes import WriteReport
+
 
 class OutlookStatus(BaseModel):
     """Connection status reported by the outlook_*_status tools."""
@@ -87,6 +89,11 @@ class EventSummary(BaseModel):
     end: TimeSlot | None = Field(default=None, description="When it ends.")
     is_all_day: bool | None = Field(default=None, description="True for an all-day event.")
     location: str | None = Field(default=None, description="Location display name.")
+    address: str | None = Field(
+        default=None,
+        description="The location's street address, when Outlook has one; use it to work "
+        "out travel.",
+    )
     organizer: EmailRef | None = Field(default=None, description="Who organized it.")
     show_as: str | None = Field(
         default=None, description="free, tentative, busy, oof, workingElsewhere."
@@ -215,3 +222,21 @@ class MessageList(BaseModel):
     returned: int = Field(description="Number of messages in this result.")
     more_available: bool = Field(description="True if more matched than were returned.")
     messages: list[MessageSummary] = Field(description="The messages, newest first.")
+
+
+class BlockedTime(WriteReport):
+    """Result of blocking time on the calendar."""
+
+    subject: str = Field(description="The block's subject.")
+    start: str = Field(description="When it starts, UTC.")
+    end: str = Field(description="When it ends, UTC.")
+    show_as: str = Field(description="How it shows the time: Oof or Busy.")
+    event_id: str | None = Field(
+        default=None, description="The new (or existing) event's id; None in dry run."
+    )
+    web_link: str | None = Field(default=None, description="Browser URL of the event.")
+    already_there: bool = Field(
+        default=False,
+        description="True if an event with this subject and these times was already on the "
+        "calendar, so nothing was sent.",
+    )

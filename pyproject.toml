@@ -35,6 +35,7 @@ obsidian = "productivity_agent_tools.obsidian.product:PRODUCT"
 outlook_calendar = "productivity_agent_tools.microsoft.calendar_product:PRODUCT"
 outlook_mail = "productivity_agent_tools.microsoft.mail_product:PRODUCT"
 servicenow = "productivity_agent_tools.servicenow.product:PRODUCT"
+travel = "productivity_agent_tools.travel.product:PRODUCT"
 
 [project.entry-points."productivity_agent_tools.integrations"]
 jira_bitbucket = "productivity_agent_tools.links:INTEGRATION"
