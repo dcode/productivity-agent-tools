@@ -1355,7 +1355,9 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      - `set-token servicenow` is refused and points at `login`.
 
      Not done, on purpose: no `logout` verb yet (the Keychain entry can be deleted by
-     hand), and `login` is POSIX-only.
+     hand). `login` was POSIX-only at first; since 2026-12-23 it also runs on Windows,
+     where the pipe's handles are named with `--remote-debugging-io-pipes` (not yet
+     tried against a real Chrome or Edge on Windows).
 
   3. **`servicenow` product, reads and writes.** **Incidents done (2026-11-23, 0.11.0):**
      `servicenow_list_incidents`, `servicenow_get_incident`, `servicenow_get_incident_form`,

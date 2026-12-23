@@ -14,6 +14,12 @@ list, redeems the code with the verifier (as the single-page app would, with its
 ``Origin``), and stores the refresh token that comes back, exactly as seeding a
 pasted one does. The code is single use and worthless without the verifier, so
 the redirect page itself, if it loads, can do nothing with it.
+
+A browser may not list its tabs at all: a managed Chrome on Windows has been seen
+answering browser-wide commands while hiding every page (why is not yet known; the
+same ``DeveloperToolsAvailability`` policy on macOS does not do it). So the user can
+also paste the redirect page's address into the terminal; it is checked exactly as
+an address read from a tab, and whichever comes first is used.
 """
 
 import asyncio
@@ -22,13 +28,15 @@ import binascii
 import hashlib
 import json
 import secrets
+import sys
+import threading
 import time
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import httpx
 import structlog
@@ -211,6 +219,57 @@ def signed_in_as(id_token: str) -> str | None:
     return found[0] if found else None
 
 
+def _page(url: str) -> str:
+    """Give an address without its query and fragment, which can hold the code, for a log."""
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def _pasted_lines(read_line: Callable[[], str]) -> asyncio.Queue[str]:
+    """Collect the lines the user types or pastes, from a thread, onto a queue.
+
+    The thread is a daemon: one left waiting on the terminal after the sign-in has
+    finished does not keep the program from exiting.
+
+    Args:
+        read_line: Reads one line, ending in a newline; an empty string means the input
+            has ended.
+
+    Returns:
+        The queue the lines arrive on, without their surrounding whitespace.
+    """
+    loop = asyncio.get_running_loop()
+    lines: asyncio.Queue[str] = asyncio.Queue()
+
+    def pump() -> None:
+        try:
+            while line := read_line():
+                loop.call_soon_threadsafe(lines.put_nowait, line.strip())
+        except OSError, ValueError, RuntimeError:
+            # No terminal to read (closed input), or the sign-in is over and the loop
+            # with it: the tabs remain the only way in, which they always were.
+            return
+
+    threading.Thread(target=pump, name="sign-in-paste", daemon=True).start()
+    return lines
+
+
+async def _next_paste(lines: asyncio.Queue[str], seconds: float) -> str | None:
+    """Wait up to ``seconds`` for a non-empty pasted line.
+
+    Args:
+        lines: The queue from ``_pasted_lines``.
+        seconds: How long to wait; this is also the pause between looks at the tabs.
+
+    Returns:
+        The line, or None if none came in time.
+    """
+    try:
+        return await asyncio.wait_for(lines.get(), timeout=seconds) or None
+    except TimeoutError:
+        return None
+
+
 def _find_code(urls: Iterable[str], config: RedeemConfig, state: str) -> str | None:
     """Return the first authorization code among the tabs' addresses, if any."""
     for url in urls:
@@ -230,6 +289,7 @@ async def sign_in(
     now: Clock = lambda: datetime.now(UTC),
     poll_seconds: float = POLL_SECONDS,
     announce: Callable[[str], None] = print,
+    read_line: Callable[[], str] | None = None,
 ) -> str:
     """Open the browser, wait for the user to sign in, and store the refresh token.
 
@@ -244,6 +304,8 @@ async def sign_in(
         now: Returns the current time in UTC; replaced in tests.
         poll_seconds: Pause between looks at the browser.
         announce: Shows a progress line to the user.
+        read_line: Reads a line the user pastes: the redirect page's address, for a
+            browser that does not list its tabs. None reads the terminal.
 
     Returns:
         A sentence saying who signed in and where the token was stored.
@@ -259,6 +321,12 @@ async def sign_in(
         f"Opening a browser window on {config.authority}. Sign in there as usual; this waits "
         f"up to {settings.login_timeout_seconds:.0f} seconds."
     )
+    redirect_host = urlsplit(config.redirect_uri).netloc
+    announce(
+        f"If the browser stops on a blank page at {redirect_host}, copy the whole address "
+        "from its address bar, paste it here and press Enter. Do it straight away: the "
+        "code in it expires within minutes."
+    )
     deadline = time.monotonic() + settings.login_timeout_seconds
     hint = login_hint or settings.login_hint
     with launch(binary, authorize_url(config, challenge, hint)) as browser:
@@ -268,12 +336,30 @@ async def sign_in(
         except BrowserError as exc:
             # Looking at the tabs is enough on its own; events only catch a fleeting address.
             _log.debug("ms_sign_in_no_target_events", reason=str(exc))
+        _log.debug("ms_sign_in_waiting_for", redirect=_page(config.redirect_uri))
+        logged: list[str] | None = None  # So the first look is logged, even with no tabs.
+        pasted = _pasted_lines(read_line or sys.stdin.readline)
         while time.monotonic() < deadline:
-            await asyncio.sleep(poll_seconds)
-            urls = await asyncio.to_thread(browser.page_urls)
-            if (code := _find_code(urls, config, challenge.state)) is None:
-                continue
-            _log.debug("ms_sign_in_code_received")
+            if (line := await _next_paste(pasted, poll_seconds)) is not None:
+                if (code := read_redirect(line, config.redirect_uri, challenge.state)) is None:
+                    _log.debug("ms_sign_in_paste_rejected", page=_page(line))
+                    announce(
+                        f"That is not this sign-in's page at {redirect_host}. Paste the "
+                        "address of the blank page the sign-in ended on, from this window."
+                    )
+                    continue
+                source = "pasted"
+            else:
+                urls = await asyncio.to_thread(browser.page_urls)
+                # Each time the tabs change, where they are: enough to see whether the
+                # redirect page ever shows up, and with what address.
+                if (pages := [_page(url) for url in urls]) != logged:
+                    _log.debug("ms_sign_in_tabs", tabs=pages)
+                    logged = pages
+                if (code := _find_code(urls, config, challenge.state)) is None:
+                    continue
+                source = "tab"
+            _log.debug("ms_sign_in_code_received", source=source)
             grant = await redeem(
                 config,
                 code,
@@ -300,5 +386,6 @@ async def sign_in(
             )
     raise AgentToolsError(
         f"The sign-in did not finish within {settings.login_timeout_seconds:.0f} seconds "
-        "(no tab came back from the sign-in page). Nothing was stored."
+        "(no tab came back from the sign-in page, and no address was pasted). Nothing was "
+        "stored."
     )
