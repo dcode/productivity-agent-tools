@@ -169,7 +169,7 @@ class Browser:
         try:
             self._process = _start(command, to_browser, from_browser)
         except OSError as exc:
-            for descriptor in (self._read, self._write):
+            for descriptor in (self._read, self._write):  # No reader thread owns them yet.
                 os.close(descriptor)
             shutil.rmtree(self.profile, ignore_errors=True)
             raise BrowserError(f"Could not start the browser {binary}: {exc.strerror}.") from exc
@@ -177,19 +177,27 @@ class Browser:
             for descriptor in (to_browser, from_browser):
                 os.close(descriptor)
         # A thread reads the pipe, because select() cannot wait on a pipe on Windows.
-        # It stops when the browser closes its end; an empty chunk says so.
+        # It owns the read end: it stops and closes it when the browser's end closes,
+        # and an empty chunk on the queue says so.
         self._chunks: queue.Queue[bytes] = queue.Queue()
         self._reader = threading.Thread(target=self._pump, name="browser-pipe", daemon=True)
         self._reader.start()
 
     def _pump(self) -> None:
-        """Move what the browser writes onto the queue, ending with an empty chunk."""
+        """Move what the browser writes onto the queue, then close the read end.
+
+        Only this thread closes the read end. Closing it from another thread while
+        this one is still reading blocks forever on Windows, where the C runtime
+        holds a descriptor's lock for as long as a read on it lasts.
+        """
         try:
             while chunk := os.read(self._read, 65536):
                 self._chunks.put(chunk)
-        except OSError:  # pragma: no cover - the read end was closed under it
+        except OSError:  # pragma: no cover - a failed read ends the pipe like a closed one
             pass
-        self._chunks.put(b"")
+        finally:
+            os.close(self._read)
+            self._chunks.put(b"")
 
     def __enter__(self) -> Self:
         """Enter the context.
@@ -359,9 +367,9 @@ class Browser:
             self._process.kill()
             self._process.wait()
         os.close(self._write)
-        # The browser has gone, so its end of the pipe is closed and the reader stops.
-        self._reader.join(timeout=EXIT_SECONDS)
-        os.close(self._read)
+        # The read end is left to the reader thread, which closes it once every process
+        # holding the browser's end has gone. A process the browser left running (Edge
+        # can stay in the background) keeps it open; this does not wait for that.
         shutil.rmtree(self.profile, ignore_errors=True)
 
 

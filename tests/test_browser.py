@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -126,6 +127,23 @@ def test_a_browser_that_ignores_being_asked_to_stop_is_killed(
         monkeypatch.setattr(browser_module, "REPLY_SECONDS", 0.2)
         process = browser._process
     assert process.poll() is not None
+
+
+def test_closing_does_not_wait_for_a_process_the_browser_left_behind(
+    binary: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A leftover process keeps the pipe open; on Windows, closing it then would hang."""
+    monkeypatch.setenv("FAKE_BROWSER", "linger")
+    browser = Browser(binary, URL)
+    assert browser.version() == "Fake/1.0"
+    started = time.monotonic()
+    browser.close()
+    assert time.monotonic() - started < 1.5  # The leftover process lasts 3 seconds.
+    assert browser._process.poll() is not None
+    assert not Path(browser.profile).exists()
+    # Once the leftover process has gone, the reader sees the pipe close and stops.
+    browser._reader.join(timeout=10)
+    assert not browser._reader.is_alive()
 
 
 def test_a_browser_that_cannot_start_leaves_nothing_behind(tmp_path: Path) -> None:

@@ -10,6 +10,7 @@ behavior is chosen with the FAKE_BROWSER environment variable.
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 
@@ -92,6 +93,16 @@ def main() -> None:
                     time.sleep(30)
                 continue
             if request["method"] == "Browser.close" and MODE != "deaf":
+                if MODE == "linger":
+                    # Leave a process behind that still holds the reply pipe, as a
+                    # browser that keeps running in the background does.
+                    subprocess.Popen(
+                        [sys.executable, "-c", "import time; time.sleep(3)"],
+                        close_fds=False,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
                 send({"id": request["id"], "result": {}})
                 return
             send({"method": "Target.targetCreated", "params": {}})
