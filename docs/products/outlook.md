@@ -55,6 +55,13 @@ page hands back to webmail, the window closes by itself and the refresh token is
 stored in the system keychain. `login outlook_mail` and `login outlook_calendar`
 do the same.
 
+If the window stays on a blank webmail page instead, the browser is not showing
+its tabs to the tool, as a managed Chrome on Windows has been seen to do. Copy the
+whole address from that page's address bar,
+paste it into the terminal and press Enter. Do it straight away, because the code in
+the address expires within minutes. The address is checked exactly as one read
+from a tab would be, so an address from another sign-in is refused.
+
 ### Check it
 
 Run `doctor`, then restart your agent to load the tools.

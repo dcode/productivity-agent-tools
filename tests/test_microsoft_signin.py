@@ -237,6 +237,7 @@ async def run_sign_in(
     wait: float = 5.0,
     configured_hint: str | None = None,
     login_hint: str | None = None,
+    read_line: Callable[[], str] = lambda: "",
 ) -> tuple[str, list[str]]:
     said: list[str] = []
     message = await sign_in(
@@ -248,6 +249,7 @@ async def run_sign_in(
         now=lambda: NOW,
         poll_seconds=0.01,
         announce=said.append,
+        read_line=read_line,
     )
     return message, said
 
@@ -292,6 +294,53 @@ async def test_the_debug_log_shows_a_look_that_found_no_tabs() -> None:
         await run_sign_in(FakeBrowser([[]]), Recorder(), wait=0.1)
     tabs = [e["tabs"] for e in events if e["event"] == "ms_sign_in_tabs"]
     assert tabs == [[]]
+
+
+def typed(*lines: Callable[[], str]) -> Callable[[], str]:
+    """Reads the given lines, one per call, then reports the end of the input."""
+    pending = list(lines)
+    return lambda: pending.pop(0)() if pending else ""
+
+
+async def test_a_pasted_address_signs_in_when_the_browser_hides_its_tabs() -> None:
+    browser, recorder = FakeBrowser([[]]), Recorder()
+    read_line = typed(
+        lambda: "\n",  # Enter on its own is ignored.
+        lambda: "https://webmail.example.mil/somewhere-else#code=x\n",
+        lambda: f"  {REDIRECT}#code=pasted-code&state={browser.state()}\n",
+    )
+    with capture_logs() as events:
+        message, said = await run_sign_in(browser, recorder, read_line=read_line)
+    assert "blank page at webmail.example.mil" in said[1]
+    assert "paste it here" in said[1]
+    assert any("not this sign-in's page" in line for line in said[2:])
+    assert message.startswith("Signed in to Microsoft as Pat Example")
+    ((_, code, _, _),) = recorder.redeemed
+    assert code == "pasted-code"
+    assert browser.closed
+    (received,) = [e for e in events if e["event"] == "ms_sign_in_code_received"]
+    assert received["source"] == "pasted"
+    assert "pasted-code" not in repr(events)
+
+
+async def test_a_pasted_address_from_another_attempt_is_never_redeemed() -> None:
+    browser, recorder = FakeBrowser([[]]), Recorder()
+    read_line = typed(lambda: f"{REDIRECT}#code=old-code&state=another-attempt\n")
+    with pytest.raises(AgentToolsError, match="no address was pasted"):
+        await run_sign_in(browser, recorder, wait=0.2, read_line=read_line)
+    assert recorder.redeemed == [] and recorder.stored == []
+
+
+async def test_without_a_terminal_to_read_the_tabs_still_sign_in() -> None:
+    def closed() -> str:
+        raise OSError("no terminal")
+
+    browser, recorder = Redirecting(on_look=2), Recorder()
+    with capture_logs() as events:
+        message, _ = await run_sign_in(browser, recorder, read_line=closed)
+    assert message.startswith("Signed in to Microsoft as")
+    (received,) = [e for e in events if e["event"] == "ms_sign_in_code_received"]
+    assert received["source"] == "tab"
 
 
 def opened_hint(browser: FakeBrowser) -> list[str] | None:
