@@ -42,6 +42,7 @@ jira_bitbucket = "productivity_agent_tools.links:INTEGRATION"
 
 [dependency-groups]
 dev = [
+    "coverage-conditional-plugin>=0.9.0",
     "pre-commit>=4.7.0",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
@@ -98,6 +99,7 @@ build = "mkdocs build --strict {args}"
 installer = "uv"
 default-args = ["tests"]
 extra-dependencies = [
+    "coverage-conditional-plugin>=0.9.0",
     "pytest-asyncio>=0.24",
     "pytest-cov>=7.1.0",
 ]
@@ -128,6 +130,14 @@ addopts = ["--cov", "--cov-report=term-missing:skip-covered"]
 [tool.coverage.run]
 source = ["productivity_agent_tools"]
 branch = true
+plugins = ["coverage_conditional_plugin"]
+
+# Code that can only run on one platform (browser.py starts the browser differently
+# on Windows) is left out of the count on the others, so CI's Windows, macOS and
+# Linux runs each reach 100%.
+[tool.coverage.coverage_conditional_plugin.rules]
+no-cover-if-windows = "sys_platform == 'win32'"
+no-cover-unless-windows = "sys_platform != 'win32'"
 
 [tool.coverage.report]
 # Every line and branch is covered; a change that leaves one untested fails.

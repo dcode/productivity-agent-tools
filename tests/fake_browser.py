@@ -1,4 +1,7 @@
-"""A stand-in browser for tests: speaks the DevTools pipe protocol on descriptors 3 and 4.
+"""A stand-in browser for tests: speaks the DevTools pipe protocol.
+
+It finds the pipe where a real browser does: on descriptors 3 and 4, or, on Windows,
+in the handles that ``--remote-debugging-io-pipes`` names.
 
 Run as the "browser binary" by the tests of ``productivity_agent_tools.browser``. Its
 behavior is chosen with the FAKE_BROWSER environment variable.
@@ -13,11 +16,24 @@ import time
 MODE = os.environ.get("FAKE_BROWSER", "normal")
 
 
+def pipe() -> tuple[int, int]:
+    if sys.platform == "win32":
+        import msvcrt
+
+        (named,) = [arg for arg in sys.argv if arg.startswith("--remote-debugging-io-pipes=")]
+        read, write = (int(handle) for handle in named.split("=", 1)[1].split(","))
+        return msvcrt.open_osfhandle(read, os.O_RDONLY), msvcrt.open_osfhandle(write, 0)
+    return 3, 4
+
+
+IN, OUT = pipe()
+
+
 def send(message: dict[str, object]) -> None:
     raw = json.dumps(message).encode() + b"\0"
     # Split every message in two writes, so the reader has to reassemble it.
-    os.write(4, raw[:7])
-    os.write(4, raw[7:])
+    os.write(OUT, raw[:7])
+    os.write(OUT, raw[7:])
 
 
 def answer(request: dict[str, object]) -> dict[str, object] | None:
@@ -42,7 +58,11 @@ def answer(request: dict[str, object]) -> dict[str, object] | None:
     if method == "Storage.getCookies":
         if MODE == "refuse":
             return None
-        flags = [arg for arg in sys.argv if arg.startswith("--")]
+        flags = [
+            arg
+            for arg in sys.argv
+            if arg.startswith("--") and not arg.startswith("--remote-debugging-io-pipes=")
+        ]
         return {
             "cookies": [
                 {"name": "JSESSIONID", "value": "abc", "domain": "desk.example"},
@@ -60,7 +80,7 @@ def main() -> None:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     buffer = b""
     while True:
-        chunk = os.read(3, 65536)
+        chunk = os.read(IN, 65536)
         if not chunk:
             return
         buffer += chunk

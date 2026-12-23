@@ -14,17 +14,21 @@ cookie store.
 The browser runs on a new, empty profile in a temporary directory, which is
 deleted when the browser closes. The user's everyday profile is not touched.
 
-This module is POSIX-only (it passes file descriptors to the child), which
-covers macOS and Linux.
+The pipe reaches the browser differently on each platform. On macOS and Linux
+it is renumbered to descriptors 3 and 4 in the child, where the browser looks for
+it. Windows has no such renumbering, so the two pipe handles are made inheritable,
+only those two are passed to the child, and their numbers are named on the
+command line with ``--remote-debugging-io-pipes``.
 """
 
-import fcntl
 import json
 import os
-import select
+import queue
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from collections import deque
 from collections.abc import Iterator, Sequence
@@ -46,6 +50,11 @@ BROWSERS: tuple[str, ...] = (
     "google-chrome-stable",
     "microsoft-edge",
     "chromium",
+    r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe",
+    r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe",
+    r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+    r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe",
+    r"%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe",
 )
 REPLY_SECONDS: float = 10.0
 EXIT_SECONDS: float = 10.0
@@ -96,6 +105,7 @@ def find_browser(
 
     Args:
         chosen: A path or command name from the config, or None to look for one.
+            ``~`` and environment variables (``$HOME``, ``%LOCALAPPDATA%``) are expanded.
         candidates: Paths and command names to try, in order, when none is chosen.
         table: Config table whose ``browser`` key chooses it, for the error message.
 
@@ -106,7 +116,7 @@ def find_browser(
         ConfigError: If the chosen browser, or any browser, cannot be found.
     """
     for candidate in (chosen,) if chosen else candidates:
-        expanded = Path(candidate).expanduser()
+        expanded = Path(os.path.expandvars(candidate)).expanduser()
         if expanded.is_file():
             return str(expanded)
         if found := shutil.which(candidate):
@@ -145,19 +155,8 @@ class Browser:
         self._next_id = 0
         self._buffer = b""
         self._seen: deque[str] = deque(maxlen=SEEN_URLS)
-        # The browser reads commands on descriptor 3 and writes replies on 4.
         to_browser, self._write = os.pipe()
         self._read, from_browser = os.pipe()
-        # Copies numbered 10 or higher, so that renumbering them to 3 and 4 in
-        # the child cannot overwrite one with the other. Like every descriptor
-        # Python opens they close on exec, so the browser inherits only 3 and 4.
-        child_in = fcntl.fcntl(to_browser, fcntl.F_DUPFD_CLOEXEC, 10)
-        child_out = fcntl.fcntl(from_browser, fcntl.F_DUPFD_CLOEXEC, 10)
-
-        def renumber() -> None:  # pragma: no cover - runs in the child process
-            os.dup2(child_in, 3)
-            os.dup2(child_out, 4)
-
         command = [
             binary,
             f"--user-data-dir={self.profile}",
@@ -168,24 +167,29 @@ class Browser:
             url,
         ]
         try:
-            self._process = subprocess.Popen(
-                command,
-                # Not pass_fds=(3, 4): that needs 3 and 4 to be open in the child before
-                # renumber runs, and whatever holds those numbers here may not survive
-                # the fork (an event loop's kqueue does not).
-                close_fds=False,
-                preexec_fn=renumber,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            self._process = _start(command, to_browser, from_browser)
         except OSError as exc:
             for descriptor in (self._read, self._write):
                 os.close(descriptor)
             shutil.rmtree(self.profile, ignore_errors=True)
             raise BrowserError(f"Could not start the browser {binary}: {exc.strerror}.") from exc
         finally:
-            for descriptor in (to_browser, from_browser, child_in, child_out):
+            for descriptor in (to_browser, from_browser):
                 os.close(descriptor)
+        # A thread reads the pipe, because select() cannot wait on a pipe on Windows.
+        # It stops when the browser closes its end; an empty chunk says so.
+        self._chunks: queue.Queue[bytes] = queue.Queue()
+        self._reader = threading.Thread(target=self._pump, name="browser-pipe", daemon=True)
+        self._reader.start()
+
+    def _pump(self) -> None:
+        """Move what the browser writes onto the queue, ending with an empty chunk."""
+        try:
+            while chunk := os.read(self._read, 65536):
+                self._chunks.put(chunk)
+        except OSError:  # pragma: no cover - the read end was closed under it
+            pass
+        self._chunks.put(b"")
 
     def __enter__(self) -> Self:
         """Enter the context.
@@ -254,11 +258,12 @@ class Browser:
             while b"\0" in self._buffer:
                 raw, self._buffer = self._buffer.split(b"\0", 1)
                 yield json.loads(raw)
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([self._read], [], [], remaining)[0]:
+            try:
+                chunk = self._chunks.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
                 return
-            chunk = os.read(self._read, 65536)
             if not chunk:
+                self._chunks.put(b"")  # So later calls see the closed pipe too.
                 raise BrowserError("The browser was closed before the sign-in finished.")
             self._buffer += chunk
 
@@ -353,6 +358,83 @@ class Browser:
         except subprocess.TimeoutExpired:
             self._process.kill()
             self._process.wait()
-        for descriptor in (self._read, self._write):
-            os.close(descriptor)
+        os.close(self._write)
+        # The browser has gone, so its end of the pipe is closed and the reader stops.
+        self._reader.join(timeout=EXIT_SECONDS)
+        os.close(self._read)
         shutil.rmtree(self.profile, ignore_errors=True)
+
+
+# The pipe is handed over differently on each platform; see the module docstring.
+if sys.platform == "win32":  # pragma: no-cover-unless-windows
+    import msvcrt
+
+    def _start(command: list[str], to_browser: int, from_browser: int) -> subprocess.Popen[bytes]:
+        """Start the browser with the pipe's handles named in ``--remote-debugging-io-pipes``.
+
+        Args:
+            command: The browser and its arguments.
+            to_browser: Read end of the command pipe.
+            from_browser: Write end of the reply pipe.
+
+        Returns:
+            The running browser.
+
+        Raises:
+            OSError: If the browser cannot be started.
+        """
+        handles = [msvcrt.get_osfhandle(to_browser), msvcrt.get_osfhandle(from_browser)]
+        for handle in handles:
+            os.set_handle_inheritable(handle, True)
+        # Only these two handles are inherited, whatever else this process has open.
+        startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": handles})
+        pipes = f"--remote-debugging-io-pipes={handles[0]},{handles[1]}"
+        return subprocess.Popen(
+            [command[0], pipes, *command[1:]],
+            close_fds=True,
+            startupinfo=startup,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+else:  # pragma: no-cover-if-windows
+    import fcntl
+
+    def _start(command: list[str], to_browser: int, from_browser: int) -> subprocess.Popen[bytes]:
+        """Start the browser with the pipe renumbered to descriptors 3 (commands) and 4 (replies).
+
+        Args:
+            command: The browser and its arguments.
+            to_browser: Read end of the command pipe.
+            from_browser: Write end of the reply pipe.
+
+        Returns:
+            The running browser.
+
+        Raises:
+            OSError: If the browser cannot be started.
+        """
+        # Copies numbered 10 or higher, so that renumbering them to 3 and 4 in the child
+        # cannot overwrite one with the other. Like every descriptor Python opens they
+        # close on exec, so the browser inherits only 3 and 4.
+        child_in = fcntl.fcntl(to_browser, fcntl.F_DUPFD_CLOEXEC, 10)
+        child_out = fcntl.fcntl(from_browser, fcntl.F_DUPFD_CLOEXEC, 10)
+
+        def renumber() -> None:  # pragma: no cover - runs in the child process
+            os.dup2(child_in, 3)
+            os.dup2(child_out, 4)
+
+        try:
+            return subprocess.Popen(
+                command,
+                # Not pass_fds=(3, 4): that needs 3 and 4 to be open in the child before
+                # renumber runs, and whatever holds those numbers here may not survive
+                # the fork (an event loop's kqueue does not).
+                close_fds=False,
+                preexec_fn=renumber,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            os.close(child_in)
+            os.close(child_out)

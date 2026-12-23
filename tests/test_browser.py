@@ -21,6 +21,10 @@ URL = "https://desk.example/"
 
 @pytest.fixture
 def binary(tmp_path: Path) -> str:
+    if sys.platform == "win32":
+        script = tmp_path / "fake-browser.cmd"
+        script.write_text(f'@"{sys.executable}" "{FAKE}" %*\r\n')
+        return str(script)
     script = tmp_path / "fake-browser"
     script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
     script.chmod(0o755)
@@ -115,10 +119,11 @@ def test_a_browser_that_ignores_being_asked_to_stop_is_killed(
     binary: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FAKE_BROWSER", "stubborn")
-    monkeypatch.setattr(browser_module, "REPLY_SECONDS", 0.2)
     monkeypatch.setattr(browser_module, "EXIT_SECONDS", 0.2)
     with Browser(binary, URL) as browser:
+        # Shortened only once it has answered, so its start-up time does not count.
         assert browser.version() == "Fake/1.0"
+        monkeypatch.setattr(browser_module, "REPLY_SECONDS", 0.2)
         process = browser._process
     assert process.poll() is not None
 
@@ -137,7 +142,8 @@ def test_find_browser_takes_the_configured_one_or_the_first_installed(tmp_path: 
     real.write_text("")
     assert find_browser(str(real)) == str(real)
     assert find_browser(None, ["no-such-browser-xyz", str(real)]) == str(real)
-    assert find_browser("sh").endswith("/sh")
+    shell = "cmd" if sys.platform == "win32" else "sh"
+    assert Path(find_browser(shell)).stem.lower() == shell
     with pytest.raises(ConfigError, match="configured browser 'no-such-browser-xyz'"):
         find_browser("no-such-browser-xyz")
     with pytest.raises(ConfigError, match=r"No Chrome or Edge.*under \[servicenow\]"):
@@ -146,6 +152,17 @@ def test_find_browser_takes_the_configured_one_or_the_first_installed(tmp_path: 
         find_browser(None, ["no-such-browser-xyz"], table="microsoft")
 
 
+def test_find_browser_expands_environment_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "Chrome" / "chrome.exe"
+    real.parent.mkdir()
+    real.write_text("")
+    monkeypatch.setenv("FAKE_PROGRAMS", str(tmp_path))
+    assert find_browser(None, ["$FAKE_PROGRAMS/Chrome/chrome.exe"]) == str(real)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not renumber descriptors")
 def test_it_starts_whatever_descriptors_3_and_4_are_in_this_process(binary: str) -> None:
     """Descriptor 3 may be open here yet missing in the child, as an event loop's kqueue is."""
     script = (
