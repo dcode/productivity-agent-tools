@@ -28,7 +28,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 
 import httpx
 import structlog
@@ -211,6 +211,12 @@ def signed_in_as(id_token: str) -> str | None:
     return found[0] if found else None
 
 
+def _page(url: str) -> str:
+    """Give an address without its query and fragment, which can hold the code, for a log."""
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
 def _find_code(urls: Iterable[str], config: RedeemConfig, state: str) -> str | None:
     """Return the first authorization code among the tabs' addresses, if any."""
     for url in urls:
@@ -268,9 +274,16 @@ async def sign_in(
         except BrowserError as exc:
             # Looking at the tabs is enough on its own; events only catch a fleeting address.
             _log.debug("ms_sign_in_no_target_events", reason=str(exc))
+        _log.debug("ms_sign_in_waiting_for", redirect=_page(config.redirect_uri))
+        logged: list[str] = []
         while time.monotonic() < deadline:
             await asyncio.sleep(poll_seconds)
             urls = await asyncio.to_thread(browser.page_urls)
+            # Each time the tabs change, where they are: enough to see whether the
+            # redirect page ever shows up, and with what address.
+            if (pages := [_page(url) for url in urls]) != logged:
+                _log.debug("ms_sign_in_tabs", tabs=pages)
+                logged = pages
             if (code := _find_code(urls, config, challenge.state)) is None:
                 continue
             _log.debug("ms_sign_in_code_received")

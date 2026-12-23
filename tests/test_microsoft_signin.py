@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from productivity_agent_tools.browser import BrowserError
 from productivity_agent_tools.errors import AgentToolsError, AuthenticationError, ConfigError
@@ -269,6 +270,21 @@ async def test_sign_in_waits_for_the_redirect_then_stores_the_refresh_token() ->
     assert session.refresh_token == "refresh-1"
     assert session.config == CONFIG
     assert "refresh-1" not in message and verifier not in message
+
+
+async def test_the_debug_log_shows_where_the_tabs_go_without_their_codes() -> None:
+    browser = Redirecting(on_look=3)
+    with capture_logs() as events:
+        await run_sign_in(browser, Recorder())
+    (waiting,) = [e for e in events if e["event"] == "ms_sign_in_waiting_for"]
+    assert waiting["redirect"] == REDIRECT
+    # Logged when the tabs change, not on every look: looks 1 and 2 are the same.
+    tabs = [e["tabs"] for e in events if e["event"] == "ms_sign_in_tabs"]
+    assert tabs == [
+        ["https://login.microsoftonline.us/tenant-abc/oauth2/v2.0/authorize"],
+        ["about:blank", REDIRECT],
+    ]
+    assert "the-code" not in repr(events) and browser.state() not in repr(events)
 
 
 def opened_hint(browser: FakeBrowser) -> list[str] | None:
