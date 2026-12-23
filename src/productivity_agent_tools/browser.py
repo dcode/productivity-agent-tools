@@ -38,6 +38,7 @@ from types import TracebackType
 from typing import Self
 from urllib.parse import urlsplit
 
+import structlog
 from pydantic import JsonValue
 
 from productivity_agent_tools.errors import AgentToolsError, ConfigError
@@ -62,6 +63,8 @@ PROFILE_PREFIX: str = "productivity-agent-tools-login-"
 SEEN_URLS: int = 256
 """How many tab addresses from target events are kept until the next ``page_urls``."""
 _TARGET_EVENTS: frozenset[str] = frozenset({"Target.targetCreated", "Target.targetInfoChanged"})
+
+_log = structlog.get_logger(__name__)
 
 
 class BrowserError(AgentToolsError):
@@ -155,6 +158,7 @@ class Browser:
         self._next_id = 0
         self._buffer = b""
         self._seen: deque[str] = deque(maxlen=SEEN_URLS)
+        self._targets_logged: list[str] | None = None
         to_browser, self._write = os.pipe()
         self._read, from_browser = os.pipe()
         command = [
@@ -241,13 +245,26 @@ class Browser:
             os.write(self._write, json.dumps(message).encode() + b"\0")
         except OSError as exc:
             raise BrowserError("The browser was closed before the sign-in finished.") from exc
-        for reply in self._messages(time.monotonic() + REPLY_SECONDS):
+        started = time.monotonic()
+        others = 0
+        for reply in self._messages(started + REPLY_SECONDS):
             self._remember(reply)
             if isinstance(reply, dict) and reply.get("id") == self._next_id:
+                # Only the command's name and timing: results can hold cookies.
+                _log.debug(
+                    "browser_command",
+                    method=method,
+                    id=self._next_id,
+                    seconds=round(time.monotonic() - started, 3),
+                    messages_before=others,
+                    refused="error" in reply,
+                )
                 if "error" in reply:
                     refusal = text(reply, "error", "message") or "no reason given"
                     raise BrowserError(f"The browser refused {method}: {refusal}.")
                 return reply.get("result")
+            others += 1
+        _log.debug("browser_no_answer", method=method, id=self._next_id, messages_meanwhile=others)
         raise BrowserError(f"The browser did not answer {method}.")
 
     def _messages(self, deadline: float) -> Iterator[JsonValue]:
@@ -266,8 +283,13 @@ class Browser:
             while b"\0" in self._buffer:
                 raw, self._buffer = self._buffer.split(b"\0", 1)
                 yield json.loads(raw)
+            # Checked before every read, so a browser that keeps sending events
+            # cannot hold a call past its deadline.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
             try:
-                chunk = self._chunks.get(timeout=max(0.0, deadline - time.monotonic()))
+                chunk = self._chunks.get(timeout=remaining)
             except queue.Empty:
                 return
             if not chunk:
@@ -327,10 +349,18 @@ class Browser:
             Addresses from target events since the last call, oldest first, then
             each open tab's current address, fragment included.
         """
+        targets = objects(value(self.call("Target.getTargets"), "targetInfos"))
+        # Each time they change, what kinds of target the browser reports and on
+        # which hosts: enough to see a tab reported as something other than a page.
+        kinds = [
+            f"{text(target, 'type') or '?'} {urlsplit(text(target, 'url') or '').netloc or '-'}"
+            for target in targets
+        ]
+        if kinds != self._targets_logged:
+            _log.debug("browser_targets", targets=kinds, passed_through=len(self._seen))
+            self._targets_logged = kinds
         current = [
-            text(target, "url") or ""
-            for target in objects(value(self.call("Target.getTargets"), "targetInfos"))
-            if text(target, "type") == "page"
+            text(target, "url") or "" for target in targets if text(target, "type") == "page"
         ]
         seen = list(self._seen)
         self._seen.clear()

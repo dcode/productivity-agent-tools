@@ -287,6 +287,13 @@ async def test_the_debug_log_shows_where_the_tabs_go_without_their_codes() -> No
     assert "the-code" not in repr(events) and browser.state() not in repr(events)
 
 
+async def test_the_debug_log_shows_a_look_that_found_no_tabs() -> None:
+    with capture_logs() as events, pytest.raises(AgentToolsError, match="did not finish"):
+        await run_sign_in(FakeBrowser([[]]), Recorder(), wait=0.1)
+    tabs = [e["tabs"] for e in events if e["event"] == "ms_sign_in_tabs"]
+    assert tabs == [[]]
+
+
 def opened_hint(browser: FakeBrowser) -> list[str] | None:
     return parse_qs(urlsplit(browser.opened).query).get("login_hint")
 

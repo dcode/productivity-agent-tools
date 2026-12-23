@@ -275,7 +275,7 @@ async def sign_in(
             # Looking at the tabs is enough on its own; events only catch a fleeting address.
             _log.debug("ms_sign_in_no_target_events", reason=str(exc))
         _log.debug("ms_sign_in_waiting_for", redirect=_page(config.redirect_uri))
-        logged: list[str] = []
+        logged: list[str] | None = None  # So the first look is logged, even with no tabs.
         while time.monotonic() < deadline:
             await asyncio.sleep(poll_seconds)
             urls = await asyncio.to_thread(browser.page_urls)
