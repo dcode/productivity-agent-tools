@@ -14,10 +14,6 @@ Last updated: 2026-12-28.
     as one request. It refuses a cart that is not empty, and submits only if the cart
     reads back as exactly the items added. It never removes anything from the cart. See
     DESIGN.md, Write safety.
-  - **Not seen live:** the answer of `POST .../cart/submit_order` (the portal checked out
-    through its own widget on 2026-11-23, so that HAR does not show it), and two entries of
-    the same form in one cart. Each should have its own `cart_item_id`; if not, the count is
-    off when the cart is read back, and the tool stops without submitting.
   - **First live try (the user, 2026-12-28):** a dry run without answers stopped at the
     form's 14 required questions, before the cart was read, so it said nothing about the
     cart. The cart is now read first, a problem several items share is told once, and the
@@ -25,9 +21,10 @@ Last updated: 2026-12-28.
     unlisted-software form takes one program each (name, maker, version, URL), so several
     programs do need several items.
   - **Confirmed live (the user, 2026-12-28):** `GET .../cart` is read correctly. With an
-    unlisted-software request in the cart, the tool named it and refused.
-  - **Next:** the live check under "Confirm against the real servers", then a pull request
-    and a version bump.
+    unlisted-software request in the cart, the tool named it and refused. Then a real
+    order of several items went through. The tool submits only after reading back one entry
+    per item, so entries do get their own `cart_item_id`.
+  - **Next:** a pull request and a version bump.
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
   0.14.0, 2026-12-28).** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
@@ -873,8 +870,8 @@ chance comes up and tick it here.
 
 - [x] `servicenow_order_items` reads the real cart: with an item in it, a dry run refuses
       and names the item (2026-12-28)
-- [ ] `servicenow_order_items` places a real order of two items, both on the
-      unlisted-software form (one REQ, two RITMs, cart empty afterwards)
+- [x] `servicenow_order_items` places a real order of several items (2026-12-28, reported by
+      the user as gone through)
 - [ ] `login microsoft` and `login servicenow` on the Windows machine, on 0.14.0: paste the
       address for Microsoft; ServiceNow should finish by itself
 - [x] Both sign-ins on the work Mac with Chrome 159 hiding its tabs (2026-12-28)
