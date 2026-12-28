@@ -18,7 +18,8 @@ Last updated: 2026-12-28.
     refuses a secret is now a plain error, not a traceback. See DESIGN.md, Authentication.
   - **Not seen yet:** one test uses the real Credential Manager, and only CI's Windows run
     can run it. It checks both the limit (that error, one character over) and the fix.
-  - **Next:** a pull request, then `login microsoft` again on the Windows machine.
+  - **Next:** merge PR #39, which bumps the version to 0.15.1, then `login microsoft` again
+    on the Windows machine.
 - **Several catalog items as one request (PR #38, merged 2026-12-28 as 6e3bf5b, 0.15.0).**
   The user asked an agent to request several VS Code extensions together; only single orders
   existed (`order_now`), so it was stuck.
@@ -36,7 +37,7 @@ Last updated: 2026-12-28.
     unlisted-software request in the cart, the tool named it and refused. Then a real
     order of several items went through. The tool submits only after reading back one entry
     per item, so entries do get their own `cart_item_id`.
-  - **Next:** tag `v0.15.0` at 6e3bf5b, from the laptop (see development.md, Releasing).
+  - **Tagged:** `v0.15.0` at 6e3bf5b (the user, 2026-12-28).
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
   0.14.0, 2026-12-28).** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
@@ -711,15 +712,16 @@ Last updated: 2026-12-28.
     when this was set up. Revisit before then.
   - **Merged** as one commit, 39b34d8, which also carries the version bump, so that is
     where `v0.9.0` goes.
-- **Version:** 0.15.0 (2026-12-28): several catalog items as one request. 0.14.0 (the same
-  day): both browser sign-ins under Chrome 159, and sign-in on Windows (#35). 0.13.0
-  (2026-12-18) released #32 (personal calendar feed, driving times, blocking time) with #33
-  (work location); 0.12.0 was catalog requests; 0.11.0 came with #20. Before that, 0.8.0, on
-  `main` via [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19,
-  rebase merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
+- **Version:** 0.15.1 (2026-12-28): long sign-ins saved on Windows. 0.15.0 (the same day):
+  several catalog items as one request. 0.14.0 (the same day): both browser sign-ins under
+  Chrome 159, and sign-in on Windows (#35). 0.13.0 (2026-12-18) released #32 (personal
+  calendar feed, driving times, blocking time) with #33 (work location); 0.12.0 was catalog
+  requests; 0.11.0 came with #20. Before that, 0.8.0, on `main` via
+  [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
+  merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
   `v0.6.0` at 9be367b, `v0.7.0` at 0235736, `v0.8.0` at f45647f, `v0.9.0` at 39b34d8,
   `v0.10.0` at a6899ac, `v0.11.0` at 3f25eb1, `v0.12.0` at bfc462a, `v0.13.0` at f2222be,
-  `v0.14.0` at 97240ee.
+  `v0.14.0` at 97240ee, `v0.15.0` at 6e3bf5b.
   **Tagging rule (the user, 2026-11-23): a release tag goes on the commit where that
   release's code is complete and working, normally the last commit it lands with on
   `main`, not the commit that changes `__version__`.** Earlier tags followed the old
