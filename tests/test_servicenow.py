@@ -32,6 +32,7 @@ from productivity_agent_tools.errors import (
 )
 from productivity_agent_tools.products import installed_products
 from productivity_agent_tools.server import Connected, build_server
+from productivity_agent_tools.servicenow import login
 from productivity_agent_tools.servicenow.client import ServiceNow
 from productivity_agent_tools.servicenow.forms import (
     CatalogForm,
@@ -240,6 +241,7 @@ class FakeServiceNow:
         self.sites: list[dict[str, str]] = [{"sys_id": SITE_ID, "name": "N/A"}]
         self.site_status = 200
         self.request_item_status = 200
+        self.redirects: dict[str, str] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -247,6 +249,9 @@ class FakeServiceNow:
         proven = known and request.headers.get("x-usertoken") == TOKEN and self.accept_token
         who = {"x-is-logged-in": "true" if known else "false"}
         path = request.url.path
+        assert request.url.host == "desk.example", "the session was sent to another host"
+        if path in self.redirects:
+            return httpx.Response(302, headers={"location": self.redirects[path]})
         if path == "/home":
             if not known:
                 return httpx.Response(302, headers={"location": "https://sso.example/in?r=1"})
@@ -623,6 +628,9 @@ class FakeBrowser:
         self.looks += 1
         return self._step()[0]
 
+    def hides_pages(self) -> bool:
+        return False
+
     def cookies(self, host: str) -> list[BrowserCookie]:
         name, _, value = self._step()[1].partition("=")
         return [BrowserCookie(name=name, value=value, domain=host)]
@@ -642,19 +650,37 @@ class FakeBrowser:
         return launch
 
 
-def login_settings(timeout: float = 5.0) -> ServiceNowSettings:
-    return ServiceNowSettings(browser=sys.executable, login_timeout_seconds=timeout)
+class HidingBrowser(FakeBrowser):
+    """Lists no tabs at all, only cookies: Chrome 159 when policy turns developer tools off."""
+
+    def __init__(self, *cookies: str) -> None:
+        super().__init__([([], cookie) for cookie in cookies])
+
+    def hides_pages(self) -> bool:
+        return True
+
+    def cookies(self, host: str) -> list[BrowserCookie]:
+        return super().cookies(host) if self._step()[1] else []
+
+
+def login_settings(timeout: float = 5.0, portal: str | None = None) -> ServiceNowSettings:
+    return ServiceNowSettings(browser=sys.executable, login_timeout_seconds=timeout, portal=portal)
 
 
 async def run_sign_in(
-    instance: FakeServiceNow, browser: FakeBrowser, wait: float = 5.0
+    instance: FakeServiceNow,
+    browser: FakeBrowser,
+    wait: float = 5.0,
+    *,
+    portal: str | None = None,
+    handler: Callable[[httpx.Request], httpx.Response] | None = None,
 ) -> tuple[str, list[str]]:
     said: list[str] = []
     message = await sign_in(
         Connection(base_url=BASE),
-        login_settings(wait),
+        login_settings(wait, portal),
         launch=browser.launcher(),  # ty: ignore[invalid-argument-type]
-        transport=httpx.MockTransport(instance.handler),
+        transport=httpx.MockTransport(handler or instance.handler),
         poll_seconds=0.01,
         announce=said.append,
     )
@@ -712,6 +738,71 @@ async def test_a_sign_in_that_does_not_finish_stores_nothing(
     assert "Nothing was stored" in str(info.value)
     assert keychain == {}
     assert browser.closed is True
+
+
+async def test_sign_in_uses_the_cookies_when_the_browser_hides_its_tabs(
+    instance: FakeServiceNow, keychain: dict[tuple[str, str], str]
+) -> None:
+    browser = HidingBrowser("", "", "", "", *["JSESSIONID=guest"] * 5, GOOD)
+    message, said = await run_sign_in(instance, browser, portal="home")
+    assert message.startswith(f"Signed in to {BASE} as Pat Example.")
+    assert ["not showing its tabs" in line for line in said] == [False, True]
+    stored = await load_session("servicenow")
+    assert stored is not None
+    assert stored.headers() == {"Cookie": GOOD, "X-UserToken": TOKEN}
+    # Nothing was sent without cookies, and the same cookies were tried only once.
+    assert [r.url.path for r in instance.requests] == [
+        "/api/now/table/sys_user",
+        "/api/now/table/sys_user",
+        "/home",
+        "/api/now/table/sys_user",
+    ]
+
+
+async def test_the_token_page_is_found_through_redirects_that_stay_on_the_instance(
+    instance: FakeServiceNow, keychain: dict[tuple[str, str], str]
+) -> None:
+    instance.redirects = {
+        "/looping": "/looping",
+        "/navpage.do": "https://sso.example/in?r=1",  # never followed
+        "/": "/home?x=1",
+    }
+    message, _ = await run_sign_in(instance, HidingBrowser(GOOD), portal="looping")
+    assert message.startswith("Signed in to")
+    pages = [r.url.path for r in instance.requests if r.url.path != "/api/now/table/sys_user"]
+    assert pages[-3:] == ["/navpage.do", "/", "/home"]
+    assert set(pages[:-3]) == {"/looping"} and len(pages) < 10
+
+
+async def test_the_same_cookies_are_tried_again_after_a_while(
+    instance: FakeServiceNow,
+    keychain: dict[tuple[str, str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(login, "ASK_AGAIN_SECONDS", 0.0)
+    asked = 0
+
+    def signs_in_late(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += 1
+        if asked == 1:  # The instance signs the session in without changing its cookies.
+            return httpx.Response(401, headers={"x-is-logged-in": "false"})
+        return instance.handler(request)
+
+    message, _ = await run_sign_in(
+        instance, HidingBrowser(GOOD), portal="home", handler=signs_in_late
+    )
+    assert message.startswith("Signed in to")
+
+
+async def test_a_hidden_sign_in_without_a_token_page_says_which_were_tried(
+    instance: FakeServiceNow, keychain: dict[tuple[str, str], str]
+) -> None:
+    with pytest.raises(AgentToolsError, match="no page with a request token") as info:
+        await run_sign_in(instance, HidingBrowser(GOOD), wait=0.2)
+    assert "/navpage.do, /, /sp" in str(info.value)
+    assert "set portal under [servicenow]" in str(info.value)
+    assert keychain == {}
 
 
 async def test_sign_in_reports_an_unreachable_instance(

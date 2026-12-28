@@ -14,6 +14,13 @@ from productivity_agent_tools.http import AtlassianClient
 from productivity_agent_tools.jira.client import JiraClient
 from productivity_agent_tools.jira.settings import JiraSettings
 
+
+def set_home(monkeypatch: pytest.MonkeyPatch, home: str) -> None:
+    """Set the home directory ``~`` stands for: HOME, or USERPROFILE on Windows."""
+    monkeypatch.setenv("HOME", home)
+    monkeypatch.setenv("USERPROFILE", home)
+
+
 BANNER_HTML = "<html><body><button>I accept the terms of use</button></body></html>"
 
 ISSUE: dict[str, Any] = {

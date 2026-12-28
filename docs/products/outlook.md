@@ -55,6 +55,18 @@ page hands back to webmail, the window closes by itself and the refresh token is
 stored in the system keychain. `login outlook_mail` and `login outlook_calendar`
 do the same.
 
+If the window stays on a blank webmail page instead, the browser is not showing
+its tabs to the tool. Chrome 159 and later do this when your organization's policy
+turns developer tools off (`DeveloperToolsAvailability` is 2 on `chrome://policy`).
+Copy the whole address from that page's address bar, paste it into the terminal and
+press Enter. Do it straight away, because the code in the address expires within
+minutes. The address is checked exactly as one read from a tab would be, so an
+address from another sign-in is refused. Backspace does not edit what you paste; if
+it went wrong, press Enter and paste again.
+
+To have the window close by itself again, ask whoever manages the browser to add the
+host of your `redirect_uri` to the `DeveloperToolsAvailabilityAllowlist` policy.
+
 ### Check it
 
 Run `doctor`, then restart your agent to load the tools.

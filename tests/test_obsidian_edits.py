@@ -125,6 +125,19 @@ def test_a_note_is_written_whole_and_only_if_unchanged(tmp_path: Path) -> None:
         notes.write(path, "gone\n", first)
 
 
+def test_an_edit_that_leaves_the_time_and_size_alone_is_still_noticed(tmp_path: Path) -> None:
+    # Two saves within one tick of the file system's clock, which is coarse on Windows.
+    path = tmp_path / "b.md"
+    path.write_text("one\n")
+    first = notes.read(path)
+    before = path.stat()
+    path.write_text("two\n")
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    with pytest.raises(ChangedOnDiskError):
+        notes.write(path, "three\n", first)
+    assert path.read_text() == "two\n"
+
+
 def test_unreadable_and_unwritable_notes_are_explained(tmp_path: Path) -> None:
     bad = tmp_path / "bad.md"
     bad.write_bytes(b"\xff")

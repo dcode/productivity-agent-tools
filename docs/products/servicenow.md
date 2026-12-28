@@ -26,12 +26,18 @@ you normally do, smart card included. When the helpdesk has loaded, the window
 closes by itself and the session is stored in the system keychain. Run `doctor`
 to check it, and restart your agent to load the tools.
 
+Chrome 159 and later hide their tabs from the tool when your organization's policy
+turns developer tools off (`DeveloperToolsAvailability` is 2 on `chrome://policy`).
+`login servicenow` says so and watches the browser's cookies for the helpdesk
+instead; sign in as usual. If it then finds no page with a request token, set
+`portal` below to the first part of your helpdesk's path, such as `sp`.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `browser` | Chrome, then Edge | Browser `login servicenow` starts: a path or a command name |
 | `login_timeout_seconds` | `300` | How long `login servicenow` waits for you to finish |
 | `incident_form` | `"Create an incident"` | The catalog form that opens an incident: its exact name or `sys_id` (see below) |
-| `portal` | none | The service portal the form is read from: its address suffix, such as `sp` in `/sp?id=...` |
+| `portal` | none | The service portal the form is read from: its address suffix, such as `sp` in `/sp?id=...`. `login` looks for the request token there first when the browser hides its tabs |
 | `unlisted_item` | none | The item for requesting what the catalog does not list (name or `sys_id`); searches offer it |
 | `portal_id` | read from the portal's page | The portal's `sys_id`, to skip reading it |
 | `[servicenow.order_defaults]` | none | Answers used when ordering any catalog item whose form has the question |
@@ -207,7 +213,8 @@ limits answers under `scripts`, as code, for the agent to read and follow.
 `login servicenow` reads the instance's cookies from the temporary browser
 profile over a private pipe, fetches the page you landed on to find its
 cross-site request token, checks the pair by reading your own user record, and
-stores both. Their values are never printed or logged. See
+stores both. When the browser hides its tabs, it looks for the token on the portal's
+page and the helpdesk's usual home pages instead. Their values are never printed or logged. See
 [Authentication](../authentication.md#browser-sign-in) for what `login` does and
 does not do.
 

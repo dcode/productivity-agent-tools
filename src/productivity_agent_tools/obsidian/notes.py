@@ -230,14 +230,11 @@ def write(path: Path, text: str, snapshot: Snapshot) -> None:
 
     Raises:
         ChangedOnDiskError: If the note changed, appeared or vanished since it was read.
-        AgentToolsError: If it cannot be written.
+        AgentToolsError: If it cannot be read again or written.
     """
-    try:
-        info = path.stat()
-        now: tuple[int, int] | None = (info.st_mtime_ns, info.st_size)
-    except FileNotFoundError, NotADirectoryError:
-        now = None
-    if now != snapshot.stamp:
+    # The text too: two saves of the same length within one tick of the file system's
+    # clock (coarse on Windows) leave the same stamp.
+    if read(path) != snapshot:
         raise ChangedOnDiskError(
             f"{path.name} changed since it was read (edited in Obsidian, perhaps), so it "
             "was left alone. Read it again and repeat the change."

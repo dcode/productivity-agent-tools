@@ -3,12 +3,41 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-18.
+Last updated: 2026-12-28.
 
 ## Where things stand
 
-- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, PR #33, 2026-12-18).
-  Start here.** Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
+- **Browser sign-in after Chrome 159 (branch `claude/hopeful-franklin-c1g9c2`, which
+  includes PR #35, 2026-12-28). Start here.** `login microsoft` and `login servicenow`
+  both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
+  page tabs out of its target list when policy sets `DeveloperToolsAvailability = 2`;
+  158 did not. Reproduced on Linux with Chrome 156 to 160. See DESIGN.md, the browser
+  driver. This is very likely also what PR #35 saw on Windows.
+  - **Microsoft:** PR #35's paste fallback did nothing on the Mac, because a terminal in
+    line mode drops a line longer than 1024 characters there. Fixed with `terminal.py`,
+    tested through a pseudo-terminal on Linux (where the limit is 4096). **Confirmed
+    live (2026-12-28)** on the work laptop.
+  - **ServiceNow:** when the browser lists no tab at all, `login servicenow` now watches
+    the instance's cookies and looks for the request token on the portal's page, then
+    `/navpage.do`, `/` and `/sp`. The user chose this on 2026-12-28 over waiting for the
+    allowlist below. Tested with Chrome 158, 159 and 160 under the policy against a local
+    stand-in. **Confirmed live (2026-12-28)** on the work laptop.
+  - Both sign-ins now say within seconds that the browser is hiding its tabs.
+  - Pasting the Microsoft address is good enough for now (the user, 2026-12-28).
+  - **Windows and macOS in CI:** #35 added Windows, whose first runs failed on tests that
+    assumed Unix paths and `$HOME`; they now run on all three. They also found a real bug:
+    a note edited in Obsidian to text of the same length within one clock tick was
+    overwritten. `notes.write` now compares the text as well as the time and size.
+  - **Next:** this branch's pull request replaces PR #35 and bumps the version to 0.14.0;
+    merge it once CI passes, close #35, then tag `v0.14.0` on its commit on `main` (see
+    development.md, Releasing). After that, try both sign-ins on the Windows machine.
+  - **Lasting fix, not ours to make:** the browser's administrator adds the webmail and
+    ServiceNow hosts to `DeveloperToolsAvailabilityAllowlist`. Both sign-ins then work as
+    before. A later Chrome could close the cookies off too.
+  - **Also to do:** `set-token microsoft` reads its token at a hidden prompt with the same
+    1024-character limit on macOS (`--from-response` is not affected).
+- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, PR #33, 2026-12-18).**
+  Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
   "Microsoft Graph" under Later; the admin-consent request expired unreviewed on
   2026-12-17, and re-filing it is the way to Graph). The user captured webmail on
   2026-12-18 (a Safari HAR): it reads the location with a GraphQL `WorkingHours` query
@@ -652,9 +681,10 @@ Last updated: 2026-12-18.
     when this was set up. Revisit before then.
   - **Merged** as one commit, 39b34d8, which also carries the version bump, so that is
     where `v0.9.0` goes.
-- **Version:** 0.13.0 on the branch of PR #33 (2026-12-18): it releases #32 (personal
-  calendar feed, driving times, blocking time) with #33 (work location). 0.12.0 is the
-  latest release (catalog requests); 0.11.0 came with #20. Before that, 0.8.0, on `main` via
+- **Version:** 0.14.0 (2026-12-28): both browser sign-ins under Chrome 159, and sign-in on
+  Windows (#35). 0.13.0 (2026-12-18) released #32 (personal calendar feed, driving times,
+  blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with
+  #20. Before that, 0.8.0, on `main` via
   [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
   merge, so the branch's commit ids differ from `main`'s). **To do: tag `v0.8.0` at
   f45647f** (the bump commit on `main`), from the laptop. Tags:
@@ -1355,7 +1385,9 @@ Rough order. Each item is one pull request. API references: the Jira 11.0.2 and 
      - `set-token servicenow` is refused and points at `login`.
 
      Not done, on purpose: no `logout` verb yet (the Keychain entry can be deleted by
-     hand), and `login` is POSIX-only.
+     hand). `login` was POSIX-only at first; since 2026-12-23 it also runs on Windows,
+     where the pipe's handles are named with `--remote-debugging-io-pipes` (not yet
+     tried against a real Chrome or Edge on Windows).
 
   3. **`servicenow` product, reads and writes.** **Incidents done (2026-11-23, 0.11.0):**
      `servicenow_list_incidents`, `servicenow_get_incident`, `servicenow_get_incident_form`,
