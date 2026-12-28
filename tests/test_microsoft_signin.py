@@ -324,6 +324,25 @@ async def test_a_pasted_address_signs_in_when_the_browser_hides_its_tabs() -> No
     assert "pasted-code" not in repr(events)
 
 
+@pytest.mark.parametrize(
+    ("tabs", "told"),
+    [([[]], 1), ([["https://login.microsoftonline.us/x"]], 0), ([[], [], ["about:blank"]], 0)],
+)
+async def test_it_says_once_when_the_browser_hides_its_tabs(
+    tabs: list[list[str]], told: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    said: list[str] = []
+    with pytest.raises(AgentToolsError, match="did not finish"):
+        await sign_in(
+            ms_settings(0.2),
+            launch=FakeBrowser(tabs).launcher(),  # ty: ignore[invalid-argument-type]
+            poll_seconds=0.01,
+            announce=said.append,
+            read_line=lambda: "",
+        )
+    assert sum("not showing its tabs" in line for line in said) == told
+
+
 async def test_a_pasted_address_from_another_attempt_is_never_redeemed() -> None:
     browser, recorder = FakeBrowser([[]]), Recorder()
     read_line = typed(lambda: f"{REDIRECT}#code=old-code&state=another-attempt\n")

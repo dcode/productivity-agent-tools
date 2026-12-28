@@ -50,6 +50,18 @@ def test_it_lists_tabs_on_the_host_and_reads_its_cookies(binary: str) -> None:
     assert not profile.exists()
 
 
+def test_it_tells_a_browser_that_hides_its_tabs_from_one_with_a_tab_elsewhere(
+    binary: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Browser(binary, "https://desk.example/") as browser:
+        assert browser.page_paths("nowhere.example") == []
+        assert browser.hides_pages() is False
+    monkeypatch.setenv("FAKE_BROWSER", "hidden")
+    with Browser(binary, "https://desk.example/") as browser:
+        assert browser.page_paths("desk.example") == []
+        assert browser.hides_pages() is True
+
+
 def test_it_reports_every_tab_address_including_ones_passed_through(binary: str) -> None:
     with Browser(binary, URL) as browser:
         assert browser.page_urls() == [

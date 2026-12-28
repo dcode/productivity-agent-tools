@@ -62,6 +62,15 @@ EXIT_SECONDS: float = 10.0
 PROFILE_PREFIX: str = "productivity-agent-tools-login-"
 SEEN_URLS: int = 256
 """How many tab addresses from target events are kept until the next ``page_urls``."""
+HIDDEN_LOOKS: int = 3
+"""Looks in a row without a single tab before the browser is taken to hide them.
+
+One or two can just mean that the first tab has not opened yet."""
+TABS_HIDDEN: str = (
+    "The browser is not showing its tabs to this tool, as Chrome 159 and later do when "
+    "policy turns developer tools off."
+)
+"""What a sign-in tells the user once it finds that out."""
 _TARGET_EVENTS: frozenset[str] = frozenset({"Target.targetCreated", "Target.targetInfoChanged"})
 
 _log = structlog.get_logger(__name__)
@@ -329,6 +338,19 @@ class Browser:
             if text(target, "type") == "page" and url.netloc == host:
                 paths.append(f"{url.path or '/'}{'?' + url.query if url.query else ''}")
         return paths
+
+    def hides_pages(self) -> bool:
+        """Tell whether the browser lists no tab at all, on any host.
+
+        A browser with a window open has a tab, so for more than a moment this means it
+        keeps its tabs from this tool. Chrome does so from version 159 when the policy
+        ``DeveloperToolsAvailability`` turns developer tools off; it still gives cookies.
+
+        Returns:
+            True if no tab is listed.
+        """
+        targets = objects(value(self.call("Target.getTargets"), "targetInfos"))
+        return not any(text(target, "type") == "page" for target in targets)
 
     def watch_targets(self) -> None:
         """Ask the browser to report each tab's change of address as it happens.

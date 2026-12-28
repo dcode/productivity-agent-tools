@@ -45,6 +45,9 @@ def answer(request: dict[str, object]) -> dict[str, object] | None:
         if MODE == "vanish":
             sys.exit(0)
         opened = sys.argv[-1]
+        if MODE == "hidden":
+            # Chrome 159 when policy turns developer tools off: workers, but no pages.
+            return {"targetInfos": [{"type": "service_worker", "url": opened + "worker.js"}]}
         return {
             "targetInfos": [
                 {"type": "page", "url": opened + "home?tab=1"},

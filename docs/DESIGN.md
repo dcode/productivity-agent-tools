@@ -368,6 +368,17 @@ keeps writes behind a dry-run switch that is on by default.
   not, and without the policy all of them do. A `DeveloperToolsAvailabilityAllowlist`
   entry for a page's host brings that page back, which is the lasting fix and is the
   browser administrator's to make.
+- **With the tabs hidden, ServiceNow signs in from the cookies alone.** Without a tab
+  the tool cannot tell when the user is back from the sign-in service, or on which page.
+  So, after three looks without a single tab, it asks the instance whether it knows the
+  cookies (`x-is-logged-in`), when they change and otherwise every 10 seconds, and then
+  looks for the token on the configured portal's page and the instance's home pages. This
+  gives up "nothing is sent while the tab is away at the sign-in service", but only for
+  such a browser: a listed tab that is elsewhere is still left alone. Redirects are
+  followed only within the instance, so its cookies reach no other host. It uses the
+  same cookie read as before and does not get around the hidden tabs; the user accepted
+  on 2026-12-28 that it relies on access the policy is meant to restrict. Microsoft has no
+  such way, since its code is only ever in the tab's address: there the user pastes it.
 - **A pasted address is read with the terminal's line mode off** (`terminal.py`). In line
   mode a terminal holds 1024 characters on macOS and then drops the rest, Enter included,
   so a longer address was never read; Linux cuts it at 4096. The mode is put back when

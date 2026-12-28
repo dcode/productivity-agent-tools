@@ -102,7 +102,9 @@ What `login` does and does not do:
 - What it stores is never printed or logged.
 - A server that is already running picks up a new sign-in without a restart.
 
-`login` needs macOS or Linux and a browser whose policy allows remote debugging.
+`login` needs a browser whose policy allows remote debugging. If policy also turns
+developer tools off, Chrome 159 and later hide their tabs from it: `login servicenow`
+then goes by the browser's cookies, and `login microsoft` asks you to paste an address.
 Set `browser` (a path or command name) and `login_timeout_seconds` (default
 300) under `[servicenow]` or `[microsoft]` if you need to. Under `[microsoft]`,
 `login_hint = "you@example.mil"` pre-fills your account on the sign-in page, so

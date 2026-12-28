@@ -40,7 +40,13 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 import httpx
 import structlog
 
-from productivity_agent_tools.browser import Browser, BrowserError, find_browser
+from productivity_agent_tools.browser import (
+    HIDDEN_LOOKS,
+    TABS_HIDDEN,
+    Browser,
+    BrowserError,
+    find_browser,
+)
 from productivity_agent_tools.errors import AgentToolsError, AuthenticationError
 from productivity_agent_tools.microsoft.credentials import Clock, Storer
 from productivity_agent_tools.microsoft.oauth import (
@@ -339,6 +345,7 @@ async def sign_in(
             _log.debug("ms_sign_in_no_target_events", reason=str(exc))
         _log.debug("ms_sign_in_waiting_for", redirect=_page(config.redirect_uri))
         logged: list[str] | None = None  # So the first look is logged, even with no tabs.
+        without_tabs = 0
         pasted = _pasted_lines(read_line or sys.stdin.readline)
         while time.monotonic() < deadline:
             if (line := await _next_paste(pasted, poll_seconds)) is not None:
@@ -357,6 +364,12 @@ async def sign_in(
                 if (pages := [_page(url) for url in urls]) != logged:
                     _log.debug("ms_sign_in_tabs", tabs=pages)
                     logged = pages
+                without_tabs = 0 if urls else without_tabs + 1
+                if without_tabs == HIDDEN_LOOKS:
+                    announce(
+                        f"{TABS_HIDDEN} So the window will not close by itself: once you are "
+                        "signed in, paste the blank page's address here, as described above."
+                    )
                 if (code := _find_code(urls, config, challenge.state)) is None:
                     continue
                 source = "tab"
