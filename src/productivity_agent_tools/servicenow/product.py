@@ -27,7 +27,9 @@ INSTRUCTIONS: str = (
     "it with servicenow_search_catalog (or, when nothing listed fits, use the result's "
     "unlisted_item), agree the item with the user, check "
     "servicenow_list_requests for one already open, read its questions with "
-    "servicenow_get_catalog_form, and confirm the answers before ordering."
+    "servicenow_get_catalog_form, and confirm the answers before ordering. To request "
+    "several items together as one request, pass them all to servicenow_order_items; it "
+    "uses the user's own cart, which must be empty."
 )
 
 

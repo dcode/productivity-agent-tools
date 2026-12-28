@@ -7,8 +7,27 @@ Last updated: 2026-12-28.
 
 ## Where things stand
 
+- **Several catalog items as one request (branch `claude/hopeful-franklin-c1g9c2`,
+  2026-12-28). Start here.** The user asked an agent to request several VS Code extensions
+  together; only single orders existed (`order_now`), so it was stuck.
+  - **Built:** `servicenow_order_items` puts each item in the user's cart and submits it
+    as one request. It refuses a cart that is not empty, and submits only if the cart
+    reads back as exactly the items added. It never removes anything from the cart. See
+    DESIGN.md, Write safety.
+  - **First live try (the user, 2026-12-28):** a dry run without answers stopped at the
+    form's 14 required questions, before the cart was read, so it said nothing about the
+    cart. The cart is now read first, a problem several items share is told once, and the
+    messages for orders no longer name the incident tool and setting. Seen there: the
+    unlisted-software form takes one program each (name, maker, version, URL), so several
+    programs do need several items.
+  - **Confirmed live (the user, 2026-12-28):** `GET .../cart` is read correctly. With an
+    unlisted-software request in the cart, the tool named it and refused. Then a real
+    order of several items went through. The tool submits only after reading back one entry
+    per item, so entries do get their own `cart_item_id`.
+  - **Next:** merge the pull request, which bumps the version to 0.15.0, then tag `v0.15.0`
+    on its commit on `main`, from the laptop (see development.md, Releasing).
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
-  0.14.0, 2026-12-28). Start here.** `login microsoft` and `login servicenow`
+  0.14.0, 2026-12-28).** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
   page tabs out of its target list when policy sets `DeveloperToolsAvailability = 2`;
   158 did not. Reproduced on Linux with Chrome 156 to 160. See DESIGN.md, the browser
@@ -681,12 +700,12 @@ Last updated: 2026-12-28.
     when this was set up. Revisit before then.
   - **Merged** as one commit, 39b34d8, which also carries the version bump, so that is
     where `v0.9.0` goes.
-- **Version:** 0.14.0 (2026-12-28): both browser sign-ins under Chrome 159, and sign-in on
-  Windows (#35). 0.13.0 (2026-12-18) released #32 (personal calendar feed, driving times,
-  blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with
-  #20. Before that, 0.8.0, on `main` via
-  [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
-  merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
+- **Version:** 0.15.0 (2026-12-28): several catalog items as one request. 0.14.0 (the same
+  day): both browser sign-ins under Chrome 159, and sign-in on Windows (#35). 0.13.0
+  (2026-12-18) released #32 (personal calendar feed, driving times, blocking time) with #33
+  (work location); 0.12.0 was catalog requests; 0.11.0 came with #20. Before that, 0.8.0, on
+  `main` via [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19,
+  rebase merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
   `v0.6.0` at 9be367b, `v0.7.0` at 0235736, `v0.8.0` at f45647f, `v0.9.0` at 39b34d8,
   `v0.10.0` at a6899ac, `v0.11.0` at 3f25eb1, `v0.12.0` at bfc462a, `v0.13.0` at f2222be,
   `v0.14.0` at 97240ee.
@@ -850,6 +869,10 @@ Last updated: 2026-12-28.
 These have automated tests but have never run against the live servers. Check each when the
 chance comes up and tick it here.
 
+- [x] `servicenow_order_items` reads the real cart: with an item in it, a dry run refuses
+      and names the item (2026-12-28)
+- [x] `servicenow_order_items` places a real order of several items (2026-12-28, reported by
+      the user as gone through)
 - [ ] `login microsoft` and `login servicenow` on the Windows machine, on 0.14.0: paste the
       address for Microsoft; ServiceNow should finish by itself
 - [x] Both sign-ins on the work Mac with Chrome 159 hiding its tabs (2026-12-28)

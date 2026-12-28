@@ -144,6 +144,7 @@ class ServiceNow:
         wanted = name.strip()
         if _SYS_ID.match(wanted):
             return wanted
+        for_incidents = wanted == self.settings.incident_form.strip()
         params: dict[str, str | int] = {"sysparm_text": wanted, "sysparm_limit": 20}
         found = objects(value(await self._api.get(f"{CATALOG}/items", params), "result"))
         named = [
@@ -161,14 +162,23 @@ class ServiceNow:
                 for item in named
             )
             raise AgentToolsError(
-                f"{len(named)} catalog items are named '{wanted}': {listed}. Set "
-                "incident_form under [servicenow] to the sys_id of the one the portal uses "
-                "(the sys_id= in its page address)."
+                f"{len(named)} catalog items are named '{wanted}': {listed}. "
+                + (
+                    "Set incident_form under [servicenow] to the sys_id of the one the portal "
+                    "uses (the sys_id= in its page address)."
+                    if for_incidents
+                    else "Use the sys_id of the one meant; servicenow_search_catalog describes "
+                    "each."
+                )
             )
         names = "; ".join(text(item, "name") or "?" for item in found) or "none"
         raise NotFoundError(
-            f"No catalog item is named '{wanted}'. A search for it found: {names}. Set "
-            "incident_form under [servicenow] to the form's exact name or its sys_id."
+            f"No catalog item is named '{wanted}'. A search for it found: {names}. "
+            + (
+                "Set incident_form under [servicenow] to the form's exact name or its sys_id."
+                if for_incidents
+                else "Use the sys_id of the right item from servicenow_search_catalog."
+            )
         )
 
     async def catalog_form(self, name: str) -> CatalogForm:
@@ -369,6 +379,47 @@ class ServiceNow:
             "sysparm_no_validation": "true",
         }
         return await self._api.write("POST", f"{CATALOG}/items/{form.sys_id}/order_now", body)
+
+    async def cart(self) -> JsonValue:
+        """Read the user's shopping cart, the same one the portal shows.
+
+        Returns:
+            The decoded answer.
+        """
+        return await self._api.get(f"{CATALOG}/cart")
+
+    async def add_to_cart(
+        self, form: CatalogForm, variables: dict[str, str], quantity: int
+    ) -> WriteOutcome:
+        """Put a catalog item in the user's cart, as the portal's "Add to cart" does.
+
+        Args:
+            form: The item's form, as read.
+            variables: Checked answers by variable name.
+            quantity: How many.
+
+        Returns:
+            The outcome.
+        """
+        # The portal's body, but for its sysparm_item_guid, which ties attachments to the
+        # line; see submit_form for why the server is asked not to check.
+        body: dict[str, JsonValue] = {
+            "sysparm_quantity": str(quantity),
+            "variables": dict(variables),
+            "sysparm_no_validation": "true",
+        }
+        return await self._api.write("POST", f"{CATALOG}/items/{form.sys_id}/add_to_cart", body)
+
+    async def submit_cart(self) -> WriteOutcome:
+        """Order everything in the user's cart as one request.
+
+        ``submit_order`` rather than ``checkout``: with two-step checkout on, ``checkout``
+        only returns a summary.
+
+        Returns:
+            The outcome; when sent, its response names the new request under ``result``.
+        """
+        return await self._api.write("POST", f"{CATALOG}/cart/submit_order", {})
 
     async def items_of_request(self, request_id: str) -> list[str]:
         """List the item numbers (RITM...) a new request holds.

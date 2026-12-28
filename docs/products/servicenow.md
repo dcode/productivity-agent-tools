@@ -54,7 +54,8 @@ instead; sign in as usual. If it then finds no page with a request token, set
 | `servicenow_create_incident` | write | Open an incident by submitting that form |
 | `servicenow_search_catalog` | read | Find catalog items, such as software, by words |
 | `servicenow_get_catalog_form` | read | An item's form: questions, choices, rules, defaults |
-| `servicenow_order_item` | write | Request an item, as the portal's "Order now" does |
+| `servicenow_order_item` | write | Request one item, as the portal's "Order now" does |
+| `servicenow_order_items` | write | Request several items as one request, through your cart |
 | `servicenow_list_requests` | read | Your requested items (RITM): stage, approval, delivery |
 | `servicenow_get_request_item` | read | One requested item: who has it, comments |
 
@@ -197,6 +198,31 @@ preferred_contact_phone_number = "555-0100"  # preferred_contact_phone_number_vs
 classified_workstation = "No"
 platform = "Mac"                              # platform_os on one item, platform_oms on another
 ```
+
+#### Several items in one request
+
+`servicenow_order_item` makes a request of its own every time. To have several things
+approved together, `servicenow_order_items` takes them all and makes one request
+(REQ...) with an item (RITM...) for each. The same form can appear more than once with
+different answers, such as a software request form filled in for each program:
+
+```bash
+uv run productivity-agent-tools call servicenow_order_items \
+  'items=[{"item": "<sys_id>", "answers": {"software_name": "ruff"}},
+          {"item": "<sys_id>", "answers": {"software_name": "uv"}}]' --dry-run
+```
+
+It uses your own shopping cart, the one the portal shows, because that is how the
+helpdesk groups items. Submitting a cart orders everything in it, so:
+
+- if the cart already holds something, the tool names it and stops. Order it or
+  remove it in the portal first;
+- every item is checked against its form before anything is put in the cart;
+- the cart is submitted only if it then reads back as exactly the items just added;
+- the tool never removes anything from your cart. If a step fails, what was added is
+  still there, and you can finish the order or empty the cart in the portal.
+
+Do not add to the cart in the portal while an order is being placed.
 
 #### Scripts the tool does not run
 

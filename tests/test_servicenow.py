@@ -2091,6 +2091,16 @@ async def test_an_order_in_dry_run_sends_nothing_and_reads_no_items(
     assert not [r for r in instance.requests if r.url.path.endswith("sc_req_item")]
 
 
+async def test_an_item_that_is_not_found_points_at_the_search(instance: FakeServiceNow) -> None:
+    with pytest.raises(ToolError, match=r"found: .* servicenow_search_catalog") as missing:
+        await call(instance, "servicenow_get_catalog_form", {"item": "No such item"})
+    assert "incident_form" not in str(missing.value)
+    instance.catalog_hits = [{"sys_id": s * 32, "name": "Twin"} for s in "ab"]
+    with pytest.raises(ToolError, match=r"2 catalog items .* servicenow_search_catalog") as twins:
+        await call(instance, "servicenow_get_catalog_form", {"item": "Twin"})
+    assert "incident_form" not in str(twins.value)
+
+
 async def test_an_order_missing_an_answer_is_refused(instance: FakeServiceNow) -> None:
     with pytest.raises(ToolError, match=r"requires answers to: u_preferred_contact_phone_number"):
         await call(

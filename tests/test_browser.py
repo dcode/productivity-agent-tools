@@ -112,6 +112,7 @@ def test_a_closed_window_is_reported(binary: str, monkeypatch: pytest.MonkeyPatc
     with Browser(binary, URL) as browser:
         with pytest.raises(BrowserError, match="closed before the sign-in finished"):
             browser.page_paths("desk.example")
+        browser._process.wait(timeout=10)  # Until it has gone, the next write can still work.
         with pytest.raises(BrowserError, match="closed before the sign-in finished"):
             browser.version()
         profile = Path(browser.profile)
