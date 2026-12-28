@@ -215,9 +215,9 @@ uv run productivity-agent-tools call servicenow_order_items \
 It uses your own shopping cart, the one the portal shows, because that is how the
 helpdesk groups items. Submitting a cart orders everything in it, so:
 
-- every item is checked against its form before anything is put in the cart;
 - if the cart already holds something, the tool names it and stops. Order it or
   remove it in the portal first;
+- every item is checked against its form before anything is put in the cart;
 - the cart is submitted only if it then reads back as exactly the items just added;
 - the tool never removes anything from your cart. If a step fails, what was added is
   still there, and you can finish the order or empty the cart in the portal.

@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 from pydantic import JsonValue
 
 from productivity_agent_tools.payload import text
@@ -35,6 +36,8 @@ TWO: dict[str, object] = {
     "items": [{"item": ITEM_ID, "answers": RUFF}, {"item": ITEM_ID, "answers": GO, "quantity": 2}]
 }
 
+UNANSWERED: dict[str, object] = {"items": [{"item": ITEM_ID}, {"item": ITEM_ID, "quantity": 2}]}
+
 
 class CartServiceNow(FakeServiceNow):
     """An instance with a cart, whose answers can be made to fail or look different."""
@@ -50,6 +53,8 @@ class CartServiceNow(FakeServiceNow):
         self.odd_shape = False
         self.slips_in: dict[str, JsonValue] | None = None
         self.loses_the_third = False
+        self.arrives_with_the_form: dict[str, JsonValue] | None = None
+        self.filled = asyncio.Event()  # Set once something is in the cart.
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -61,6 +66,8 @@ class CartServiceNow(FakeServiceNow):
     def _cart(self, request: httpx.Request, path: str) -> httpx.Response:
         if path == f"{CATALOG}/{OTHER_ID}":
             other = {**SOFTWARE_ITEM, "sys_id": OTHER_ID, "name": "MacPorts"}
+            if self.arrives_with_the_form:
+                self.cart.append(self.arrives_with_the_form)
             return httpx.Response(200, json={"result": other})
         if path == CART:
             status = self.cart_status.pop(0) if self.cart_status else 200
@@ -81,6 +88,7 @@ class CartServiceNow(FakeServiceNow):
         item_id = path.split("/")[-2]
         name = "MacPorts" if item_id == OTHER_ID else "Visual Studio Code"
         self.cart.append(line(f"l{len(self.cart)}", item_id, name))
+        self.filled.set()
         if self.slips_in:
             self.cart.append(self.slips_in)
             self.slips_in = None
@@ -168,8 +176,34 @@ async def test_a_cart_that_already_holds_something_is_left_alone(
     assert len(instance.cart) == 1
 
 
+async def test_a_full_cart_is_reported_before_the_answers(instance: CartServiceNow) -> None:
+    instance.cart = [line("old", "a" * 32, "Desk chair")]
+    with pytest.raises(ToolError, match="already holds: Desk chair"):
+        await order(instance, UNANSWERED, dry_run=True)
+    assert [r.url.path for r in instance.requests] == [CART]
+
+
+async def test_a_cart_filled_while_the_forms_are_read_is_left_alone(
+    instance: CartServiceNow,
+) -> None:
+    instance.arrives_with_the_form = line("x", "a" * 32, "Desk chair")
+    items = [{"item": OTHER_ID, "answers": RUFF}, {"item": OTHER_ID, "answers": GO}]
+    with pytest.raises(ToolError, match="already holds: Desk chair"):
+        await order(instance, {"items": items})
+    assert instance.posts() == []
+
+
+async def test_a_problem_several_items_share_is_told_once(instance: CartServiceNow) -> None:
+    with pytest.raises(ToolError) as refused:
+        await order(instance, UNANSWERED, dry_run=True)
+    message = str(refused.value)
+    assert "Items 1, 2 (Visual Studio Code): 'Visual Studio Code' requires answers to" in message
+    assert message.count("requires answers to") == 1
+    assert "servicenow_get_catalog_form" in message
+    assert "Nothing was sent" not in message  # Said once, as "Nothing was put in the cart".
+
+
 async def test_every_item_is_checked_before_anything_is_added(instance: CartServiceNow) -> None:
-    instance.portal_page = None
     items = [
         {"item": ITEM_ID, "answers": RUFF},
         {"item": ITEM_ID, "answers": {"platform": "amiga"}},
@@ -182,15 +216,14 @@ async def test_every_item_is_checked_before_anything_is_added(instance: CartServ
     assert "Item 1" not in message
     assert "Item 2 (Visual Studio Code): " in message
     assert "Item 3 (MacPorts): 'MacPorts' requires answers to: justification" in message
-    assert not [r for r in instance.requests if r.url.path.startswith(CART)]
+    assert instance.posts() == []
 
 
 async def test_a_form_that_is_not_ordered_cannot_go_in_the_cart(instance: CartServiceNow) -> None:
     instance.portal_page = portal_page({**PORTAL_ITEM, "sys_class_name": "sc_cat_item_producer"})
     items = [{"item": FORM_ID}, {"item": FORM_ID, "quantity": 2}]
-    with pytest.raises(ToolError, match=r"Item 1 \(.*\): .* servicenow_order_item") as refused:
+    with pytest.raises(ToolError, match=r"Items 1, 2 \(.*\): .* servicenow_order_item"):
         await order(instance, {"items": items})
-    assert "Item 2" in str(refused.value)
     assert instance.posts() == []
 
 
@@ -242,7 +275,7 @@ async def test_a_cart_it_cannot_read_is_never_submitted(instance: CartServiceNow
 
 
 async def test_a_cart_that_fails_to_read_back_is_never_submitted(instance: CartServiceNow) -> None:
-    instance.cart_status = [200, 403]
+    instance.cart_status = [200, 200, 403]
     with pytest.raises(ToolError, match=r"could not be read back: You do not have permission"):
         await order(instance)
     assert f"{CART}/submit_order" not in instance.posts()
@@ -267,17 +300,36 @@ async def test_an_answer_without_a_number_is_not_called_ordered(instance: CartSe
     assert "servicenow_list_requests" in str(result["message"])
 
 
-async def test_identical_and_overlapping_orders(
-    instance: CartServiceNow, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def slow_cart(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make reading the cart take long enough for another order to get in between."""
     read_cart = ServiceNow.cart
 
     async def slowly(self: ServiceNow) -> JsonValue:
         answer = await read_cart(self)
-        await asyncio.sleep(0.01)  # Long enough for another order to see the cart empty too.
+        await asyncio.sleep(0.01)
         return answer
 
     monkeypatch.setattr(ServiceNow, "cart", slowly)
+
+
+@pytest.mark.usefixtures("slow_cart")
+async def test_a_repeat_during_an_order_waits_for_it(instance: CartServiceNow) -> None:
+    async with make_api(instance, dry_run=False) as api:
+        server = build_server(servicenow_settings(), {"servicenow": Connected(api, "x")})
+        first = asyncio.create_task(server.call_tool("servicenow_order_items", TWO))
+        await instance.filled.wait()
+        repeat = await server.call_tool("servicenow_order_items", TWO)
+        await first
+    # Not "the cart already holds ...": what it holds is the first call's own order.
+    assert isinstance(repeat, CallToolResult)
+    assert repeat.structured_content is not None
+    assert repeat.structured_content["repeat_suppressed"] is True
+    assert len(instance.requests_made) == 1
+
+
+@pytest.mark.usefixtures("slow_cart")
+async def test_identical_and_overlapping_orders(instance: CartServiceNow) -> None:
     other = {"items": [{"item": OTHER_ID, "answers": RUFF}, {"item": OTHER_ID, "answers": GO}]}
     async with make_api(instance, dry_run=False) as api:
         server = build_server(servicenow_settings(), {"servicenow": Connected(api, "x")})

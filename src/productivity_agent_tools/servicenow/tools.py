@@ -10,7 +10,11 @@ from productivity_agent_tools.errors import AgentToolsError
 from productivity_agent_tools.payload import JsonObject, text
 from productivity_agent_tools.products import ToolContext
 from productivity_agent_tools.repeats import RepeatGuard
-from productivity_agent_tools.servicenow.cart import CheckedOrder, order_together
+from productivity_agent_tools.servicenow.cart import (
+    CheckedOrder,
+    order_together,
+    require_empty_cart,
+)
 from productivity_agent_tools.servicenow.client import ServiceNow
 from productivity_agent_tools.servicenow.forms import CatalogForm
 from productivity_agent_tools.servicenow.journal import parse_journal
@@ -195,30 +199,37 @@ async def _checked_orders(servicenow: ServiceNow, items: list[ItemToOrder]) -> l
     names = dict.fromkeys(wanted.item for wanted in items)
     forms = {name: await servicenow.catalog_form(name) for name in names}
     orders: list[CheckedOrder] = []
-    problems: list[str] = []
+    # Which items have each problem: a form used for many items has the same one many times.
+    problems: dict[tuple[str, str], list[int]] = {}
     for position, wanted in enumerate(items, start=1):
         form = forms[wanted.item]
-        what = f"Item {position} ({form.name})"
+        problem = None
         if form.is_producer:
-            problems.append(
-                f"{what}: this form creates another kind of record, so it cannot go in the "
-                "cart; submit it on its own with servicenow_order_item."
+            problem = (
+                "this form creates another kind of record, so it cannot go in the cart; "
+                "submit it on its own with servicenow_order_item."
             )
-            continue
-        try:
-            variables = await _order_variables(servicenow, form, wanted.answers)
-        except AgentToolsError as exc:
-            problems.append(f"{what}: {exc}")
-            continue
-        order = CheckedOrder(form, variables, wanted.quantity)
-        if order in orders:
-            problems.append(
-                f"{what}: the same as item {orders.index(order) + 1}, answers included; use "
-                "quantity to order more than one."
-            )
-        orders.append(order)
+        else:
+            try:
+                variables = await _order_variables(servicenow, form, wanted.answers)
+            except AgentToolsError as exc:
+                problem = str(exc).removesuffix(" Nothing was sent.")
+            else:
+                order = CheckedOrder(form, variables, wanted.quantity)
+                if order in orders:
+                    problem = (
+                        f"the same as item {orders.index(order) + 1}, answers included; use "
+                        "quantity to order more than one."
+                    )
+                orders.append(order)
+        if problem:
+            problems.setdefault((form.name, problem), []).append(position)
     if problems:
-        raise AgentToolsError("Nothing was put in the cart. " + " ".join(problems))
+        told = [
+            f"Item{'s' if len(at) > 1 else ''} {', '.join(map(str, at))} ({name}): {problem}"
+            for (name, problem), at in problems.items()
+        ]
+        raise AgentToolsError("Nothing was put in the cart. " + " ".join(told))
     return orders
 
 
@@ -550,6 +561,10 @@ def register_servicenow_tools(
         Args:
             items: The items, each with its own answers and quantity.
         """
+        # Before the answers, which are more work to put right. It waits its turn, so an
+        # order under way does not make its own repeat find a full cart.
+        async with cart_in_use:
+            await require_empty_cart(servicenow)
         wanted = await _checked_orders(servicenow, items)
         names = [order.form.name for order in wanted]
 

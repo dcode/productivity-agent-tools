@@ -90,6 +90,23 @@ def cart_lines(answer: JsonValue) -> list[CartLine]:
     return list(found.values())
 
 
+async def require_empty_cart(servicenow: ServiceNow) -> None:
+    """Refuse to go on when the user's cart holds something.
+
+    Args:
+        servicenow: The client.
+
+    Raises:
+        AgentToolsError: If it does, naming what it holds.
+    """
+    if held := cart_lines(await servicenow.cart()):
+        raise AgentToolsError(
+            f"The user's ServiceNow cart already holds: {_names(held)}. Submitting it would "
+            "order that too, so nothing was added. Ask the user to order it or remove it in "
+            "the portal's cart, then try again."
+        )
+
+
 async def order_together(servicenow: ServiceNow, orders: list[CheckedOrder]) -> CartOutcome:
     """Put items in the user's empty cart and submit it as one request.
 
@@ -105,12 +122,7 @@ async def order_together(servicenow: ServiceNow, orders: list[CheckedOrder]) -> 
             the cart does not read back as these items, or it cannot be submitted. The
             message says what may be left in the cart.
     """
-    if held := cart_lines(await servicenow.cart()):
-        raise AgentToolsError(
-            f"The user's ServiceNow cart already holds: {_names(held)}. Submitting it would "
-            "order that too, so nothing was added. Ask the user to order it or remove it in "
-            "the portal's cart, then try again."
-        )
+    await require_empty_cart(servicenow)
     added: list[WriteOutcome] = []
     for position, order in enumerate(orders, start=1):
         try:

@@ -17,6 +17,12 @@ Last updated: 2026-12-28.
   - **Not seen live:** the answers of `GET .../cart` and `POST .../cart/submit_order`. The
     portal checked out through its own widget on 2026-11-23, so that HAR does not show
     them. If the cart's answer cannot be read, the tool stops and names the answer's keys.
+  - **First live try (the user, 2026-12-28):** a dry run without answers stopped at the
+    form's 14 required questions, before the cart was read, so it said nothing about the
+    cart. The cart is now read first, a problem several items share is told once, and the
+    messages for orders no longer name the incident tool and setting. Seen there: the
+    unlisted-software form takes one program each (name, maker, version, URL), so several
+    programs do need several items.
   - **Next:** the live check under "Confirm against the real servers", then a pull request
     and a version bump.
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
@@ -863,9 +869,10 @@ These have automated tests but have never run against the live servers. Check ea
 chance comes up and tick it here.
 
 - [ ] `servicenow_order_items`, in this order: put any item in the cart in the portal and
-      dry-run an order (it must refuse and name that item, which shows it can read the
-      cart); empty the cart and dry-run again; then a real order of two items (one REQ,
-      two RITMs, cart empty afterwards)
+      dry-run an order, answers or not (it must refuse and name that item, which shows it
+      can read the cart); empty the cart and dry-run again (it must get past the cart, to
+      the answers); then a real order of two items (one REQ, two RITMs, cart empty
+      afterwards)
 - [ ] `login microsoft` and `login servicenow` on the Windows machine, on 0.14.0: paste the
       address for Microsoft; ServiceNow should finish by itself
 - [x] Both sign-ins on the work Mac with Chrome 159 hiding its tabs (2026-12-28)

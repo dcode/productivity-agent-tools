@@ -144,6 +144,7 @@ class ServiceNow:
         wanted = name.strip()
         if _SYS_ID.match(wanted):
             return wanted
+        for_incidents = wanted == self.settings.incident_form.strip()
         params: dict[str, str | int] = {"sysparm_text": wanted, "sysparm_limit": 20}
         found = objects(value(await self._api.get(f"{CATALOG}/items", params), "result"))
         named = [
@@ -161,14 +162,23 @@ class ServiceNow:
                 for item in named
             )
             raise AgentToolsError(
-                f"{len(named)} catalog items are named '{wanted}': {listed}. Set "
-                "incident_form under [servicenow] to the sys_id of the one the portal uses "
-                "(the sys_id= in its page address)."
+                f"{len(named)} catalog items are named '{wanted}': {listed}. "
+                + (
+                    "Set incident_form under [servicenow] to the sys_id of the one the portal "
+                    "uses (the sys_id= in its page address)."
+                    if for_incidents
+                    else "Use the sys_id of the one meant; servicenow_search_catalog describes "
+                    "each."
+                )
             )
         names = "; ".join(text(item, "name") or "?" for item in found) or "none"
         raise NotFoundError(
-            f"No catalog item is named '{wanted}'. A search for it found: {names}. Set "
-            "incident_form under [servicenow] to the form's exact name or its sys_id."
+            f"No catalog item is named '{wanted}'. A search for it found: {names}. "
+            + (
+                "Set incident_form under [servicenow] to the form's exact name or its sys_id."
+                if for_incidents
+                else "Use the sys_id of the right item from servicenow_search_catalog."
+            )
         )
 
     async def catalog_form(self, name: str) -> CatalogForm:

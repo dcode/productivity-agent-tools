@@ -327,7 +327,8 @@ class CatalogForm:
         if missing:
             raise AgentToolsError(
                 f"'{self.name}' requires answers to: {'; '.join(missing)}. "
-                "servicenow_get_incident_form lists each question with its choices. "
+                "servicenow_get_catalog_form (servicenow_get_incident_form for an incident) "
+                "lists each question with its choices. "
                 "Nothing was sent."
             )
         return variables
