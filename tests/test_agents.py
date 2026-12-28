@@ -92,12 +92,14 @@ def test_unknown_agent_lists_the_supported_ones() -> None:
 def test_launch_prefers_the_command_beside_the_running_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    script = tmp_path / "bin" / "productivity-agent-tools"
+    suffix = ".exe" if sys.platform == "win32" else ""
+    script = tmp_path / "bin" / f"productivity-agent-tools{suffix}"
     script.parent.mkdir()
     script.touch()
     monkeypatch.setattr(sys, "executable", str(tmp_path / "bin" / "python"))
     assert find_launch() == Launch(command=str(script), args=("serve",))
-    assert find_launch(Path("/etc/tools.toml")).args == ("serve", "--config", "/etc/tools.toml")
+    config = Path("/etc/tools.toml")
+    assert find_launch(config).args == ("serve", "--config", str(config))
 
 
 def test_launch_falls_back_to_path_then_explains(
@@ -105,7 +107,8 @@ def test_launch_falls_back_to_path_then_explains(
 ) -> None:
     monkeypatch.setattr(sys, "executable", str(tmp_path / "python"))
     monkeypatch.setattr(agents.shutil, "which", lambda name: "/usr/local/bin/" + name)
-    assert find_launch().command == "/usr/local/bin/productivity-agent-tools"
+    on_path = Path("/usr/local/bin/productivity-agent-tools").absolute()
+    assert find_launch().command == str(on_path)
     monkeypatch.setattr(agents.shutil, "which", lambda name: None)
     with pytest.raises(ConfigError, match="uv sync"):
         find_launch()

@@ -2,6 +2,7 @@
 
 import io
 import sys
+from typing import TextIO
 
 import pytest
 
@@ -15,26 +16,36 @@ import termios
 from tests.fake_terminal import fake_terminal
 
 
+def modes(terminal: TextIO) -> list[object]:
+    """The terminal's settings, without the kernel's own note to re-read waiting input.
+
+    macOS sets PENDIN when line mode is turned back on, and clears it at the next read.
+    """
+    settings = termios.tcgetattr(terminal)
+    settings[3] &= ~termios.PENDIN
+    return settings
+
+
 def test_a_long_line_is_read_whole_and_the_terminal_is_put_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with fake_terminal() as terminal:
         monkeypatch.setattr(sys, "stdin", terminal.stdin)
-        before = termios.tcgetattr(terminal.stdin)
+        before = modes(terminal.stdin)
         with whole_lines():
             terminal.type(lambda: "x" * 6000)
             assert terminal.stdin.readline() == "x" * 6000 + "\n"
-        assert termios.tcgetattr(terminal.stdin) == before
+        assert modes(terminal.stdin) == before
 
 
 def test_the_terminal_is_put_back_when_the_block_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     with fake_terminal() as terminal:
         monkeypatch.setattr(sys, "stdin", terminal.stdin)
-        before = termios.tcgetattr(terminal.stdin)
+        before = modes(terminal.stdin)
         with pytest.raises(KeyboardInterrupt), whole_lines():
-            assert termios.tcgetattr(terminal.stdin) != before
+            assert modes(terminal.stdin) != before
             raise KeyboardInterrupt
-        assert termios.tcgetattr(terminal.stdin) == before
+        assert modes(terminal.stdin) == before
 
 
 @pytest.mark.parametrize("stdin", [None, io.StringIO("piped\n")])

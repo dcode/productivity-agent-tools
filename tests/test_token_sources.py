@@ -9,6 +9,7 @@ from productivity_agent_tools import tokens
 from productivity_agent_tools.config import apply_overrides, parse_settings
 from productivity_agent_tools.errors import ConfigError, TokenNotFoundError
 from productivity_agent_tools.tokens import TokenSources, resolve_token
+from tests.conftest import set_home
 
 PY = sys.executable
 
@@ -101,7 +102,7 @@ def settings(raw: dict[str, object]) -> object:
 def test_paths_expand_environment_variables_and_home(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("HOME", "/home/pat")
+    set_home(monkeypatch, "/home/pat")
     monkeypatch.setenv("SECRETS", "/vault")
     found = parse_settings(
         {
@@ -128,7 +129,7 @@ def test_an_unset_variable_is_an_error_naming_the_key(monkeypatch: pytest.Monkey
 
 
 def test_token_cmd_is_a_command_line_or_a_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", "/home/pat")
+    set_home(monkeypatch, "/home/pat")
     found = parse_settings(
         {
             "base_url": "https://host.example",
@@ -215,7 +216,7 @@ def test_the_command_line_env_file_overrides_every_level() -> None:
 def test_token_cmd_expands_like_a_shell(
     line: str, words: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HOME", "/home/pat")
+    set_home(monkeypatch, "/home/pat")
     monkeypatch.setenv("SPACED", "/srv/my secrets")
     monkeypatch.setenv("ODD", 'it\'s "x" \\ y')
     found = parse_settings({"base_url": "https://host.example", "token_cmd": line})
@@ -241,7 +242,7 @@ def test_an_unset_variable_outside_single_quotes_is_still_an_error(
 async def test_one_env_file_path_can_serve_every_product(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
+    set_home(monkeypatch, str(tmp_path))
     secrets = tmp_path / ".secrets"
     secrets.mkdir()
     (secrets / "jira_token.env").write_text('export JIRA_TOKEN="abc123=="\n')

@@ -23,6 +23,11 @@ Last updated: 2026-12-28.
     allowlist below. Tested with Chrome 158, 159 and 160 under the policy against a local
     stand-in. **Confirmed live (2026-12-28)** on the work laptop.
   - Both sign-ins now say within seconds that the browser is hiding its tabs.
+  - Pasting the Microsoft address is good enough for now (the user, 2026-12-28).
+  - **Windows and macOS in CI:** #35 added Windows, whose first runs failed on tests that
+    assumed Unix paths and `$HOME`; they now run on all three. They also found a real bug:
+    a note edited in Obsidian to text of the same length within one clock tick was
+    overwritten. `notes.write` now compares the text as well as the time and size.
   - **Next:** this branch's pull request replaces PR #35 and bumps the version to 0.14.0;
     merge it once CI passes, close #35, then tag `v0.14.0` on its commit on `main` (see
     development.md, Releasing). After that, try both sign-ins on the Windows machine.

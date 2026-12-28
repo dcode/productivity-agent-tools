@@ -189,6 +189,17 @@ def test_a_browser_that_ignores_being_asked_to_stop_is_killed(
     assert process.poll() is not None
 
 
+def test_a_browser_that_agrees_to_close_but_stays_open_is_killed(
+    binary: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_BROWSER", "deaf")
+    monkeypatch.setattr(browser_module, "EXIT_SECONDS", 0.2)
+    with Browser(binary, URL) as browser:
+        assert browser.version() == "Fake/1.0"
+        process = browser._process
+    assert process.poll() is not None
+
+
 def test_closing_does_not_wait_for_a_process_the_browser_left_behind(
     binary: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

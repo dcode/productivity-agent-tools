@@ -65,7 +65,7 @@ async def test_doctor_reports_each_check(
     )
     output = capsys.readouterr().out
     assert passed is True
-    assert "config loaded from /cfg.toml" in output
+    assert f"config loaded from {Path('/cfg.toml')}" in output
     assert "token found in environment variable JIRA_TOKEN" in output
     assert "authenticated to https://host.example/jira as Pat Example" in output
     assert "Jira version 9.12.0" in output

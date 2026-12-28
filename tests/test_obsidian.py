@@ -17,6 +17,7 @@ from productivity_agent_tools.obsidian.product import PRODUCT, doctor, open_vaul
 from productivity_agent_tools.obsidian.settings import ObsidianSettings, parse_obsidian_settings
 from productivity_agent_tools.obsidian.vault import Vault
 from productivity_agent_tools.server import Opened, build_server
+from tests.conftest import set_home
 
 FIX_LOGIN = """---
 title: Fix login timeout
@@ -102,7 +103,7 @@ def make_vault(vault_dir: Path) -> Callable[..., Vault]:
 
 
 def test_settings_have_tasknotes_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOME", "/home/pat")
+    set_home(monkeypatch, "/home/pat")
     settings = parse_obsidian_settings({"vault": "~/Notes"})
     assert settings.vault == Path("/home/pat/Notes")
     assert settings.tasks_folder == "TaskNotes/Tasks"
@@ -328,6 +329,8 @@ async def test_get_note_by_absolute_path_and_truncated(
         ("[[|x]]", AgentToolsError, "Name a note"),
         ("../outside", AgentToolsError, "outside the vault"),
         ("/etc/passwd", AgentToolsError, "outside the vault"),
+        # On Windows a path is absolute only with its drive.
+        (str(Path("/etc/passwd").absolute()), AgentToolsError, "outside the vault"),
         (".obsidian/app", AgentToolsError, "not a note this tool reads"),
         ("dup", AgentToolsError, "Several notes are named dup: Notes/dup.md, Other/dup.md"),
         ("Notes/latin", AgentToolsError, "could not be read"),
