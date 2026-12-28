@@ -7,8 +7,8 @@ Last updated: 2026-12-28.
 
 ## Where things stand
 
-- **Browser sign-in after Chrome 159 (branch `claude/hopeful-franklin-c1g9c2`, which
-  includes PR #35, 2026-12-28). Start here.** `login microsoft` and `login servicenow`
+- **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
+  0.14.0, 2026-12-28). Start here.** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
   page tabs out of its target list when policy sets `DeveloperToolsAvailability = 2`;
   158 did not. Reproduced on Linux with Chrome 156 to 160. See DESIGN.md, the browser
@@ -28,9 +28,10 @@ Last updated: 2026-12-28.
     assumed Unix paths and `$HOME`; they now run on all three. They also found a real bug:
     a note edited in Obsidian to text of the same length within one clock tick was
     overwritten. `notes.write` now compares the text as well as the time and size.
-  - **Next:** this branch's pull request replaces PR #35 and bumps the version to 0.14.0;
-    merge it once CI passes, close #35, then tag `v0.14.0` on its commit on `main` (see
-    development.md, Releasing). After that, try both sign-ins on the Windows machine.
+  - **Released:** squash-merged as 97240ee and tagged `v0.14.0` there; #35 was closed, as
+    #36 contains it.
+  - **Next:** try both sign-ins on the Windows machine (see "Confirm against the real
+    servers").
   - **Lasting fix, not ours to make:** the browser's administrator adds the webmail and
     ServiceNow hosts to `DeveloperToolsAvailabilityAllowlist`. Both sign-ins then work as
     before. A later Chrome could close the cookies off too.
@@ -55,8 +56,7 @@ Last updated: 2026-12-28.
     segment each; the bearer token alone was enough.
   - **Used end to end (2026-12-18):** the user planned the day with plan-day: drive times,
     and the drives blocked on the Outlook calendar as out of office.
-  - **Next:** review and merge PR #33, which bumps the version to 0.13.0; then tag
-    `v0.13.0` on its last commit on `main` (see development.md, Releasing).
+  - **Released:** merged as f2222be and tagged `v0.13.0` there.
 - **Drives in the day's plan (PR #32, merged 2026-12-18).** Asked for on 2026-12-18:
   plan-day should look at where events are (Outlook and the personal feed), suggest driving
   times, and block them; the user chose (same day): drives in the Obsidian daily note by
@@ -121,8 +121,8 @@ Last updated: 2026-12-28.
   - **Merge:** the user chose to merge it together with the plugin (2026-12-13), but the
     plugin had already been squash-merged as PR #29, so this branch was rebased on
     `main` and goes in as its own change after it.
-- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, PR #29, 2026-12-12).
-  Start here.** Asked for on 2026-12-12: make the repo installable as a plugin for Goose
+- **Plugin for Claude Code and Goose (branch `claude/wonderful-bell-i2d27f`, PR #29,
+  2026-12-12).** Asked for on 2026-12-12: make the repo installable as a plugin for Goose
   and Claude; then (same day) prefer the Agent Plugins format to `.goose-plugin/`, and
   follow the pre-commit checks and AGENTS.md of github.com/dcode/skills. The repository
   root is now an [Agent Plugins](https://agent-plugins.org/) 1.0.0 package, installed
@@ -214,7 +214,7 @@ Last updated: 2026-12-28.
   - **Next:** publish `v0.11.0` with the command above once this is on `main` (the user
     decides). No new tag or 0.11.1 is needed.
 - **Docs, logo and a plugin guide (branch `claude/zealous-mendel-ny1eml`, from `main` after
-  #21, 2026-11-24). Start here.** Asked for on 2026-11-24: use the user's responsive SVG
+  #21, 2026-11-24).** Asked for on 2026-11-24: use the user's responsive SVG
   as the repo icon and in the docs, review all the docs, add an architecture page (token
   use, agent versus a naïve implementation) and a contributing guide with a plugin
   example.
@@ -247,7 +247,7 @@ Last updated: 2026-12-28.
   - **CI fix:** the `ruff-format` hook (ruff 0.17.4) formats Python blocks in Markdown
     and broke the plugin guide's `--8<--` markers; the page is excluded from that hook.
 - **0.12.0, ServiceNow catalog requests (branch `claude/zealous-mendel-ny1eml`, restarted
-  from `main` after #20 merged, 2026-11-23). Start here.** Asked for on 2026-11-23: "the
+  from `main` after #20 merged, 2026-11-23).** Asked for on 2026-11-23: "the
   ability to file software requests".
   - **Built, from the incident work and the portal script seen earlier (not yet seen
     live):** `servicenow_search_catalog` (`GET .../servicecatalog/items?sysparm_text=`),
@@ -336,8 +336,8 @@ Last updated: 2026-12-28.
     `[{"label": "Mac", "value": "mac"}]`; `ToGetLicenseRequiredInfo.filter_data(sysparm_id)`
     -> `0` (MacPorts); onChange: classified + mac refused; classified Yes hides and frees
     `hostname`, requires `barcode_asset_tag`; No requires `hostname`.
-  - **Next action: merge the 0.12.0 pull request, tag it on its last commit, then the
-    script lookups above.**
+  - **Released:** tagged `v0.12.0` at bfc462a.
+  - **Next action:** the script lookups above (not started as of 2026-12-28).
   - Tests: 956 passing, 99.97% branch coverage; ruff and ty clean.
 - **0.11.0, ServiceNow incidents: merged to `main` via
   [#20](https://github.com/dcode/productivity-agent-tools/pull/20) (2026-11-23, rebase
@@ -617,10 +617,10 @@ Last updated: 2026-12-28.
     tools skip notes that cannot be tasks: about 5 s per call on a 5,000-note vault
     became 0.84 s for the first and 0.11 s after (DESIGN.md, Obsidian specifics).
   - Tests: 838 passing, about 99.98% branch coverage, all hooks clean.
-  - **Next action: merge the pull request, then tag `v0.10.0` on the commit it lands as
-    on `main`.** The branch was squashed into one commit on 2026-11-21 at the user's
-    request, so that commit also carries the version change. Every laptop check listed
-    above has passed, except the launchd agent, which the work laptop does not allow.
+  - **Released:** tagged `v0.10.0` at a6899ac. The branch was squashed into one commit on
+    2026-11-21 at the user's request, so that commit also carries the version change. Every
+    laptop check listed above has passed, except the launchd agent, which the work laptop
+    does not allow.
 - **0.9.0, on `main` via [#18](https://github.com/dcode/productivity-agent-tools/pull/18)
   (2026-11-19, merged as one commit, 39b34d8). Tagged `v0.9.0` and `v0.8.0` (confirmed by
   the user, 2026-11-19).**
@@ -686,9 +686,10 @@ Last updated: 2026-12-28.
   blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with
   #20. Before that, 0.8.0, on `main` via
   [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
-  merge, so the branch's commit ids differ from `main`'s). **To do: tag `v0.8.0` at
-  f45647f** (the bump commit on `main`), from the laptop. Tags:
-  `v0.5.0` at 804f319, `v0.6.0` at 9be367b, `v0.7.0` at 0235736, `v0.11.0` at 3f25eb1.
+  merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
+  `v0.6.0` at 9be367b, `v0.7.0` at 0235736, `v0.8.0` at f45647f, `v0.9.0` at 39b34d8,
+  `v0.10.0` at a6899ac, `v0.11.0` at 3f25eb1, `v0.12.0` at bfc462a, `v0.13.0` at f2222be,
+  `v0.14.0` at 97240ee.
   **Tagging rule (the user, 2026-11-23): a release tag goes on the commit where that
   release's code is complete and working, normally the last commit it lands with on
   `main`, not the commit that changes `__version__`.** Earlier tags followed the old
@@ -849,6 +850,9 @@ Last updated: 2026-12-28.
 These have automated tests but have never run against the live servers. Check each when the
 chance comes up and tick it here.
 
+- [ ] `login microsoft` and `login servicenow` on the Windows machine, on 0.14.0: paste the
+      address for Microsoft; ServiceNow should finish by itself
+- [x] Both sign-ins on the work Mac with Chrome 159 hiding its tabs (2026-12-28)
 - [ ] `travel_drive_time` against the real Routes API: check that a plan's drive times came
       from it, not the model's estimate (an estimate is marked "(estimate)")
 - [x] `outlook_calendar_block_time` creating private out-of-office blocks (2026-12-18, from
