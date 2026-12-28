@@ -493,6 +493,15 @@ if offers servicenow_status; then
   expect "servicenow order not sent" "servicenow order item (dry run)" \
     "dry-run shows the order, every required question answered" \
     'r["sent"] is False'
+  # The same for several items at once, which also reads the real cart. It fails if the
+  # cart holds something: the tool refuses to order that too.
+  check "servicenow order items (dry run)" "$SERVICENOW_ORDER_ITEM" "$SERVICENOW_ORDER_ANSWERS" -- \
+    servicenow_order_items \
+    "items=[{\"item\": \"$SERVICENOW_ORDER_ITEM\", \"answers\": $SERVICENOW_ORDER_ANSWERS}, {\"item\": \"$SERVICENOW_ORDER_ITEM\", \"answers\": $SERVICENOW_ORDER_ANSWERS, \"quantity\": 2}]" \
+    --dry-run
+  expect "servicenow items not sent" "servicenow order items (dry run)" \
+    "dry-run shows each item going in the cart, then the cart submitted" \
+    'r["sent"] is False and len(r["cart_requests"]) == 2'
 else
   printf '\n== servicenow\n   skipped: no [servicenow] table in the config\n'
   SKIPPED+=("servicenow (not configured)")

@@ -1,13 +1,16 @@
 """MCP tool definitions for ServiceNow: status, incidents, and requests from the catalog."""
 
+import asyncio
 from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
+from productivity_agent_tools.errors import AgentToolsError
 from productivity_agent_tools.payload import JsonObject, text
 from productivity_agent_tools.products import ToolContext
 from productivity_agent_tools.repeats import RepeatGuard
+from productivity_agent_tools.servicenow.cart import CheckedOrder, order_together
 from productivity_agent_tools.servicenow.client import ServiceNow
 from productivity_agent_tools.servicenow.forms import CatalogForm
 from productivity_agent_tools.servicenow.journal import parse_journal
@@ -21,6 +24,8 @@ from productivity_agent_tools.servicenow.models import (
     Incident,
     IncidentSummary,
     IncidentWriteResult,
+    ItemToOrder,
+    OrderItemsWriteResult,
     OrderWriteResult,
     QuestionChoice,
     RequestItem,
@@ -28,7 +33,7 @@ from productivity_agent_tools.servicenow.models import (
     ServiceNowStatus,
 )
 from productivity_agent_tools.tooling import READ, WRITE, anticipated
-from productivity_agent_tools.writes import once, report
+from productivity_agent_tools.writes import WriteRequest, once, report
 
 
 def _summary(servicenow: ServiceNow, row: JsonObject) -> IncidentSummary:
@@ -151,6 +156,72 @@ def _on_form(form: CatalogForm, defaults: dict[str, str]) -> dict[str, str]:
     return {key: answer for key, answer in defaults.items() if form.find(key) is not None}
 
 
+async def _order_variables(
+    servicenow: ServiceNow, form: CatalogForm, answers: dict[str, str]
+) -> dict[str, str]:
+    """Check an order's answers against the item's form, shared defaults included.
+
+    Args:
+        servicenow: The client, for looking up names given for lookup questions.
+        form: The item's form.
+        answers: Answers by question name or label.
+
+    Returns:
+        The values to send, by variable name.
+
+    Raises:
+        AgentToolsError: If the form would not take the answers.
+    """
+    defaults = _on_form(form, servicenow.settings.order_defaults)
+    return form.answers(
+        await servicenow.with_lookups(form, answers),
+        await servicenow.with_lookups(form, defaults),
+    )
+
+
+async def _checked_orders(servicenow: ServiceNow, items: list[ItemToOrder]) -> list[CheckedOrder]:
+    """Check every item of an order for several, reading each form once.
+
+    Args:
+        servicenow: The client.
+        items: The items as given.
+
+    Returns:
+        The items, ready to order.
+
+    Raises:
+        AgentToolsError: If any cannot be ordered this way; the message covers them all.
+    """
+    names = dict.fromkeys(wanted.item for wanted in items)
+    forms = {name: await servicenow.catalog_form(name) for name in names}
+    orders: list[CheckedOrder] = []
+    problems: list[str] = []
+    for position, wanted in enumerate(items, start=1):
+        form = forms[wanted.item]
+        what = f"Item {position} ({form.name})"
+        if form.is_producer:
+            problems.append(
+                f"{what}: this form creates another kind of record, so it cannot go in the "
+                "cart; submit it on its own with servicenow_order_item."
+            )
+            continue
+        try:
+            variables = await _order_variables(servicenow, form, wanted.answers)
+        except AgentToolsError as exc:
+            problems.append(f"{what}: {exc}")
+            continue
+        order = CheckedOrder(form, variables, wanted.quantity)
+        if order in orders:
+            problems.append(
+                f"{what}: the same as item {orders.index(order) + 1}, answers included; use "
+                "quantity to order more than one."
+            )
+        orders.append(order)
+    if problems:
+        raise AgentToolsError("Nothing was put in the cart. " + " ".join(problems))
+    return orders
+
+
 def _request_item_summary(servicenow: ServiceNow, row: JsonObject) -> RequestItemSummary:
     """Read the fields every request-item model has, from a record with display values.
 
@@ -193,6 +264,9 @@ def register_servicenow_tools(
     """
     guard = repeats if repeats is not None else RepeatGuard[IncidentWriteResult]()
     orders = RepeatGuard[OrderWriteResult]()
+    cart_orders = RepeatGuard[OrderItemsWriteResult]()
+    # The user has one cart, so two orders through it must take turns.
+    cart_in_use = asyncio.Lock()
 
     @server.tool(annotations=READ)
     @anticipated
@@ -392,7 +466,9 @@ def register_servicenow_tools(
         answers: dict[str, str] | None = None,
         quantity: Annotated[int, Field(ge=1, le=100)] = 1,
     ) -> OrderWriteResult:
-        """Request a catalog item, such as software, as the portal's "Order now" does.
+        """Request one catalog item, such as software, as the portal's "Order now" does.
+
+        For several items in one request, use servicenow_order_items instead.
 
         A request goes to approvers and fulfilment staff: check
         servicenow_list_requests for one already open for the same thing, and
@@ -413,10 +489,7 @@ def register_servicenow_tools(
             quantity: How many, for items that take a quantity.
         """
         form = await servicenow.catalog_form(item)
-        variables = form.answers(
-            await servicenow.with_lookups(form, answers or {}),
-            await servicenow.with_lookups(form, _on_form(form, servicenow.settings.order_defaults)),
-        )
+        variables = await _order_variables(servicenow, form, answers or {})
 
         async def send() -> OrderWriteResult:
             if form.is_producer:
@@ -449,6 +522,67 @@ def register_servicenow_tools(
 
         key = ("order_item", form.sys_id, quantity, tuple(variables.items()))
         return await once(orders, key, send)
+
+    @server.tool(annotations=WRITE)
+    @anticipated
+    async def servicenow_order_items(
+        items: Annotated[list[ItemToOrder], Field(min_length=2, max_length=20)],
+    ) -> OrderItemsWriteResult:
+        """Request several catalog items as ONE request, through the user's shopping cart.
+
+        Use this when the user wants things requested together, such as several
+        programs: one request (REQ) with an item (RITM) for each. The same form can
+        appear more than once with different answers, such as a software request form
+        filled in for each program. Read each form with servicenow_get_catalog_form,
+        check servicenow_list_requests, and confirm every item and its answers with
+        the user first.
+
+        Every item is checked against its form before anything is sent. The cart is
+        the one the user sees in the portal, so it must be empty to start with; it is
+        submitted only if it then holds exactly these items. If a step fails, the
+        message says what may be left in the cart: tell the user, and do not order
+        the items again until they have looked.
+
+        In dry-run mode nothing is put in the cart, and the result shows the requests
+        that would have been made. An identical order within 30 seconds is not sent
+        again.
+
+        Args:
+            items: The items, each with its own answers and quantity.
+        """
+        wanted = await _checked_orders(servicenow, items)
+        names = [order.form.name for order in wanted]
+
+        async def send() -> OrderItemsWriteResult:
+            async with cart_in_use:
+                outcome = await order_together(servicenow, wanted)
+            result = outcome.submitted.response
+            number = text(result, "result", "request_number") or text(result, "result", "number")
+            sys_id = text(result, "result", "request_id") or text(result, "result", "sys_id")
+            done = (
+                f"Requested {len(names)} items as one request: {'; '.join(names)}: {number}."
+                if number
+                else "The cart was submitted, but ServiceNow gave no request number, so it may "
+                "not have been ordered. Look for a new request with servicenow_list_requests. "
+                "If there is none, the user can finish the order in the portal's cart."
+            )
+            return OrderItemsWriteResult.model_validate(
+                {
+                    **report("order_items", "ServiceNow", outcome.submitted, done),
+                    "ordered": names,
+                    "cart_requests": [
+                        WriteRequest(method=add.method, path=add.path, body=add.payload)
+                        for add in outcome.added
+                    ],
+                    "number": number,
+                    "sys_id": sys_id,
+                    "url": servicenow.record_url("sc_request", sys_id) if sys_id else None,
+                    "items": await servicenow.items_of_request(sys_id) if sys_id else [],
+                }
+            )
+
+        key = tuple((o.form.sys_id, o.quantity, tuple(o.variables.items())) for o in wanted)
+        return await once(cart_orders, key, send)
 
     @server.tool(annotations=READ)
     @anticipated

@@ -7,8 +7,20 @@ Last updated: 2026-12-28.
 
 ## Where things stand
 
+- **Several catalog items as one request (branch `claude/hopeful-franklin-c1g9c2`,
+  2026-12-28). Start here.** The user asked an agent to request several VS Code extensions
+  together; only single orders existed (`order_now`), so it was stuck.
+  - **Built:** `servicenow_order_items` puts each item in the user's cart and submits it
+    as one request. It refuses a cart that is not empty, and submits only if the cart
+    reads back as exactly the items added. It never removes anything from the cart. See
+    DESIGN.md, Write safety.
+  - **Not seen live:** the answers of `GET .../cart` and `POST .../cart/submit_order`. The
+    portal checked out through its own widget on 2026-11-23, so that HAR does not show
+    them. If the cart's answer cannot be read, the tool stops and names the answer's keys.
+  - **Next:** the live check under "Confirm against the real servers", then a pull request
+    and a version bump.
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
-  0.14.0, 2026-12-28). Start here.** `login microsoft` and `login servicenow`
+  0.14.0, 2026-12-28).** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
   page tabs out of its target list when policy sets `DeveloperToolsAvailability = 2`;
   158 did not. Reproduced on Linux with Chrome 156 to 160. See DESIGN.md, the browser
@@ -850,6 +862,10 @@ Last updated: 2026-12-28.
 These have automated tests but have never run against the live servers. Check each when the
 chance comes up and tick it here.
 
+- [ ] `servicenow_order_items`, in this order: put any item in the cart in the portal and
+      dry-run an order (it must refuse and name that item, which shows it can read the
+      cart); empty the cart and dry-run again; then a real order of two items (one REQ,
+      two RITMs, cart empty afterwards)
 - [ ] `login microsoft` and `login servicenow` on the Windows machine, on 0.14.0: paste the
       address for Microsoft; ServiceNow should finish by itself
 - [x] Both sign-ins on the work Mac with Chrome 159 hiding its tabs (2026-12-28)

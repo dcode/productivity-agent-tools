@@ -1,8 +1,10 @@
 """Shapes returned by the ServiceNow tools."""
 
-from pydantic import BaseModel, Field
+from typing import Annotated
 
-from productivity_agent_tools.writes import WriteReport
+from pydantic import BaseModel, ConfigDict, Field
+
+from productivity_agent_tools.writes import WriteReport, WriteRequest
 
 
 class ServiceNowStatus(BaseModel):
@@ -223,6 +225,41 @@ class OrderWriteResult(WriteReport):
         "creates one (such as INC...).",
     )
     sys_id: str | None = Field(default=None, description="The new record's sys_id.")
+    url: str | None = Field(default=None, description="Its form in the web interface.")
+    items: list[str] = Field(
+        default_factory=list, description="The request's item numbers (RITM...), to follow up."
+    )
+
+
+class ItemToOrder(BaseModel):
+    """One item of an order for several."""
+
+    # A misspelled "answers" must not pass as an item with no answers.
+    model_config = ConfigDict(extra="forbid")
+
+    item: str = Field(
+        description="The item's sys_id (from servicenow_search_catalog) or its exact name."
+    )
+    answers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Answers by question name or label, as servicenow_get_catalog_form lists "
+        "them. An empty answer clears a default.",
+    )
+    quantity: Annotated[int, Field(ge=1, le=100)] = Field(
+        default=1, description="How many, for items that take a quantity."
+    )
+
+
+class OrderItemsWriteResult(WriteReport):
+    """Outcome of ordering several catalog items as one request."""
+
+    ordered: list[str] = Field(description="The catalog items, in the order given.")
+    cart_requests: list[WriteRequest] = Field(
+        description="The requests that put each item in the cart; request is the one that "
+        "then submits the cart."
+    )
+    number: str | None = Field(default=None, description="The new request's number (REQ...).")
+    sys_id: str | None = Field(default=None, description="The new request's sys_id.")
     url: str | None = Field(default=None, description="Its form in the web interface.")
     items: list[str] = Field(
         default_factory=list, description="The request's item numbers (RITM...), to follow up."

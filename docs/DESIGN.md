@@ -564,6 +564,19 @@ keeps writes behind a dry-run switch that is on by default.
   classified Mac refused), so the form tools list every script that changes the form,
   as code, for the agent to follow; they are not enforced. Incidents came before
   catalog orders because the user asked for tickets; an order reuses the same form code.
+- **Several catalog items as one request go through the user's cart**
+  (`servicenow_order_items`, `servicenow/cart.py`, 2026-12-28): `add_to_cart` for each,
+  then `cart/submit_order`, since the Service Catalog API has no call that orders a list.
+  `order_now` stays for a single item, as it never touches the cart. Submitting orders
+  everything in the cart, and the portal shares it, so an order starts only from an empty
+  cart and is submitted only once the cart reads back as exactly the items added. That
+  read-back also covers the cart answer's shape, which was written from the API's
+  description and not seen live: an answer the tool cannot read looks empty, so it stops
+  the order instead of passing. Rejected: ordering whatever is in the cart (the portal
+  order on 2026-11-23 probably sent a leftover copy that way), and emptying the cart or
+  taking items back out after a failure (it could delete the user's own items, and a full
+  cart can be finished in the portal). `submit_order` is used and not `checkout`, which
+  only returns a summary when two-step checkout is on.
 - Dry-run is on by default and returns the would-be request. This was chosen over relying on
   the agent's approval prompt alone, or a two-step confirm tool that the agent could call
   itself.

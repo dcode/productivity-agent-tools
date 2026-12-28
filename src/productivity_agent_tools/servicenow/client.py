@@ -370,6 +370,47 @@ class ServiceNow:
         }
         return await self._api.write("POST", f"{CATALOG}/items/{form.sys_id}/order_now", body)
 
+    async def cart(self) -> JsonValue:
+        """Read the user's shopping cart, the same one the portal shows.
+
+        Returns:
+            The decoded answer.
+        """
+        return await self._api.get(f"{CATALOG}/cart")
+
+    async def add_to_cart(
+        self, form: CatalogForm, variables: dict[str, str], quantity: int
+    ) -> WriteOutcome:
+        """Put a catalog item in the user's cart, as the portal's "Add to cart" does.
+
+        Args:
+            form: The item's form, as read.
+            variables: Checked answers by variable name.
+            quantity: How many.
+
+        Returns:
+            The outcome.
+        """
+        # The portal's body, but for its sysparm_item_guid, which ties attachments to the
+        # line; see submit_form for why the server is asked not to check.
+        body: dict[str, JsonValue] = {
+            "sysparm_quantity": str(quantity),
+            "variables": dict(variables),
+            "sysparm_no_validation": "true",
+        }
+        return await self._api.write("POST", f"{CATALOG}/items/{form.sys_id}/add_to_cart", body)
+
+    async def submit_cart(self) -> WriteOutcome:
+        """Order everything in the user's cart as one request.
+
+        ``submit_order`` rather than ``checkout``: with two-step checkout on, ``checkout``
+        only returns a summary.
+
+        Returns:
+            The outcome; when sent, its response names the new request under ``result``.
+        """
+        return await self._api.write("POST", f"{CATALOG}/cart/submit_order", {})
+
     async def items_of_request(self, request_id: str) -> list[str]:
         """List the item numbers (RITM...) a new request holds.
 
