@@ -5,6 +5,7 @@ import dataclasses
 import hashlib
 import json
 import sys
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -237,7 +238,7 @@ async def run_sign_in(
     wait: float = 5.0,
     configured_hint: str | None = None,
     login_hint: str | None = None,
-    read_line: Callable[[], str] = lambda: "",
+    read_line: Callable[[], str] | None = lambda: "",
 ) -> tuple[str, list[str]]:
     said: list[str] = []
     message = await sign_in(
@@ -329,6 +330,30 @@ async def test_a_pasted_address_from_another_attempt_is_never_redeemed() -> None
     with pytest.raises(AgentToolsError, match="no address was pasted"):
         await run_sign_in(browser, recorder, wait=0.2, read_line=read_line)
     assert recorder.redeemed == [] and recorder.stored == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the pseudo-terminal is POSIX-only")
+async def test_an_address_longer_than_a_terminal_line_is_pasted_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.fake_terminal import fake_terminal
+
+    # A terminal in line mode holds 1024 characters on macOS, and then loses the Enter
+    # too; on Linux it holds 4096 and cuts the rest.
+    long_code = "c" * 6000
+    browser, recorder = FakeBrowser([[]]), Recorder()
+
+    def address() -> str:
+        while not browser.opened:
+            time.sleep(0.01)
+        return f"{REDIRECT}#code={long_code}&state={browser.state()}"
+
+    with fake_terminal() as terminal:
+        monkeypatch.setattr(sys, "stdin", terminal.stdin)
+        terminal.type(address)
+        await run_sign_in(browser, recorder, read_line=None)
+    ((_, code, _, _),) = recorder.redeemed
+    assert code == long_code
 
 
 async def test_without_a_terminal_to_read_the_tabs_still_sign_in() -> None:

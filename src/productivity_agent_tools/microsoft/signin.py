@@ -15,11 +15,10 @@ list, redeems the code with the verifier (as the single-page app would, with its
 pasted one does. The code is single use and worthless without the verifier, so
 the redirect page itself, if it loads, can do nothing with it.
 
-A browser may not list its tabs at all: a managed Chrome on Windows has been seen
-answering browser-wide commands while hiding every page (why is not yet known; the
-same ``DeveloperToolsAvailability`` policy on macOS does not do it). So the user can
-also paste the redirect page's address into the terminal; it is checked exactly as
-an address read from a tab, and whichever comes first is used.
+A browser may not list its tabs at all: from version 159, Chrome under the policy
+``DeveloperToolsAvailability = 2`` answers browser-wide commands but leaves every page
+out. So the user can also paste the redirect page's address into the terminal; it is
+checked exactly as an address read from a tab, and whichever comes first is used.
 """
 
 import asyncio
@@ -57,6 +56,7 @@ from productivity_agent_tools.microsoft.session import (
     store_session,
 )
 from productivity_agent_tools.microsoft.settings import MicrosoftSettings, redeem_config
+from productivity_agent_tools.terminal import whole_lines
 
 _log = structlog.get_logger(__name__)
 
@@ -329,7 +329,8 @@ async def sign_in(
     )
     deadline = time.monotonic() + settings.login_timeout_seconds
     hint = login_hint or settings.login_hint
-    with launch(binary, authorize_url(config, challenge, hint)) as browser:
+    # The address to paste is often longer than a terminal's own line can be.
+    with whole_lines(), launch(binary, authorize_url(config, challenge, hint)) as browser:
         _log.debug("ms_sign_in_browser", browser=await asyncio.to_thread(browser.version))
         try:
             await asyncio.to_thread(browser.watch_targets)

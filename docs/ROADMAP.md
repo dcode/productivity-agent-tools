@@ -3,12 +3,31 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-18.
+Last updated: 2026-12-28.
 
 ## Where things stand
 
-- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, PR #33, 2026-12-18).
-  Start here.** Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
+- **Browser sign-in broken by Chrome 159 (branch `claude/hopeful-franklin-c1g9c2`, which
+  includes PR #35, 2026-12-28). Start here.** `login microsoft` and `login servicenow`
+  both time out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
+  page tabs out of its target list when policy sets `DeveloperToolsAvailability = 2`;
+  158 did not. Reproduced on Linux with Chrome 156 to 160. See DESIGN.md, the browser
+  driver. This is very likely also what PR #35 saw on Windows.
+  - **Microsoft:** PR #35's paste fallback did nothing on the Mac, because a terminal in
+    line mode drops a line longer than 1024 characters there. Fixed with `terminal.py`,
+    tested through a pseudo-terminal on Linux (where the limit is 4096).
+  - **Next:** run `login microsoft` on the work laptop and paste the address. Then get
+    this branch and PR #35 onto `main`.
+  - **ServiceNow: not fixed, waiting on a decision from the user.** Either the browser's
+    administrator adds the webmail and ServiceNow hosts to
+    `DeveloperToolsAvailabilityAllowlist` (fixes both sign-ins, no code), or `login
+    servicenow` falls back to the cookies, which Chrome 159 still returns, without waiting
+    for a tab. The fallback leans on access the policy is meant to restrict.
+  - **Also to do:** say at once that the browser is hiding its tabs, instead of waiting
+    out the timeout; and `set-token microsoft` reads its token at a hidden prompt with the
+    same 1024-character limit on macOS (`--from-response` is not affected).
+- **Work location from Outlook (branch `claude/gracious-fermi-no0p2i`, PR #33, 2026-12-18).**
+  Graph's `/me/settings/workHoursAndLocations` is out of reach (AADSTS65002, see
   "Microsoft Graph" under Later; the admin-consent request expired unreviewed on
   2026-12-17, and re-filing it is the way to Graph). The user captured webmail on
   2026-12-18 (a Safari HAR): it reads the location with a GraphQL `WorkingHours` query

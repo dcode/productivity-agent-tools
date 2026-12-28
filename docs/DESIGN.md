@@ -361,6 +361,18 @@ keeps writes behind a dry-run switch that is on by default.
   page). ServiceNow reads cookies with it; Microsoft reads tab addresses with it
   (`Target.getTargets`, plus `Target.setDiscoverTargets` events so an address a tab only
   passes through is still seen).
+- **From version 159, Chrome hides page tabs when policy turns developer tools off.**
+  Found on 2026-12-28: with `DeveloperToolsAvailability = 2`, `Target.getTargets` and the
+  target events leave out every page, while `Browser.getVersion` and `Storage.getCookies`
+  still answer. Chrome 156 to 158 listed the pages under the same policy; 159 and 160 do
+  not, and without the policy all of them do. A `DeveloperToolsAvailabilityAllowlist`
+  entry for a page's host brings that page back, which is the lasting fix and is the
+  browser administrator's to make.
+- **A pasted address is read with the terminal's line mode off** (`terminal.py`). In line
+  mode a terminal holds 1024 characters on macOS and then drops the rest, Enter included,
+  so a longer address was never read; Linux cuts it at 4096. The mode is put back when
+  the sign-in ends. The cost is that Backspace does not edit the line, which matters
+  little for a paste: a bad one is refused and asked for again.
 - **`login microsoft` is the same model for an OAuth client** (`microsoft/signin.py`).
   The Outlook products share one sign-in, so `login microsoft` (also accepted as
   `login outlook_mail`/`outlook_calendar`) reads the `[microsoft]` table rather than a
