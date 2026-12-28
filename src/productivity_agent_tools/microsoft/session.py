@@ -12,17 +12,13 @@ reuse it for its hour instead of going to the login host every time.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-import keyring
-import keyring.errors
-
+from productivity_agent_tools.keychain import read_secret, store_secret
 from productivity_agent_tools.microsoft.oauth import RESEED_ADVICE, RedeemConfig, TokenGrant
-from productivity_agent_tools.tokens import KEYRING_SERVICE
 
 TOKEN_NAME: str = "microsoft"
 SEED_ADVICE: str = "Run 'productivity-agent-tools login microsoft' to sign in."
@@ -234,10 +230,7 @@ async def load_session(name: str = TOKEN_NAME) -> MicrosoftSession | None:
     Returns:
         The session, or None if none is stored or the keychain is unavailable.
     """
-    try:
-        stored = await asyncio.to_thread(keyring.get_password, KEYRING_SERVICE, name)
-    except keyring.errors.KeyringError:
-        return None
+    stored = await read_secret(name)
     return MicrosoftSession.loads(stored) if stored else None
 
 
@@ -247,8 +240,11 @@ async def store_session(session: MicrosoftSession, name: str = TOKEN_NAME) -> No
     Args:
         session: The session to store.
         name: Name to store it under.
+
+    Raises:
+        KeychainError: If the keychain does not take it.
     """
-    await asyncio.to_thread(keyring.set_password, KEYRING_SERVICE, name, session.dumps())
+    await store_secret(name, session.dumps())
 
 
 __all__ = [

@@ -286,9 +286,9 @@ keeps writes behind a dry-run switch that is on by default.
   - `configure-agent` stays for a checkout (Goose by absolute path).
 - One server with one sub-package per product (`jira/`, `bitbucket/`), each with
   `client.py`, `models.py`, `tools.py`, `settings.py` and `product.py`. A shared core
-  (`http.py`, `config.py`, `tokens.py`, `logs.py`, `payload.py`, `tooling.py`,
-  `repeats.py`, `products.py`, `capabilities.py`) holds everything that is not specific to
-  a product, and never names one.
+  (`http.py`, `config.py`, `tokens.py`, `keychain.py`, `logs.py`, `payload.py`,
+  `tooling.py`, `repeats.py`, `products.py`, `capabilities.py`) holds everything that is not
+  specific to a product, and never names one.
 - **Products are plugins, found through entry points.** Each `product.py` exposes a
   `Product` (a frozen, generic dataclass over the product's settings and client classes)
   holding its name, title, server-instructions paragraph, settings class and parser,
@@ -499,6 +499,16 @@ keeps writes behind a dry-run switch that is on by default.
   `token_cmd`, then an env file, then the system keychain (through `keyring`, written by
   `set-token`). Explicit before implicit: a value set for this run beats configuration,
   and configuration beats what was stored earlier.
+- **Long secrets are kept in parts on Windows (`keychain.py`, 2026-12-28).** Credential
+  Manager refuses an entry over 2,560 bytes (1,280 UTF-16 units; "The stub received bad
+  data", error 1783), and a Microsoft sign-in is longer, so `login microsoft` signed in
+  there and then failed to save. A longer secret is split, and the entry under its name says
+  which parts belong to it. Each save names its parts afresh and writes that entry last, so
+  a reader never gets a mix of two saves and a failed save keeps the old secret; the old
+  parts are then deleted. Two saves at the same moment can leave one set of parts behind,
+  which nothing reads. Rejected: leaving the access token out (the refresh token alone can
+  be too long), compressing (tokens do not shrink enough), and an encrypted file of our own
+  (a second kind of store, for one system).
 - `token_cmd` runs without a shell, with no input and a 30-second limit. A string is read
   the way a shell reads a command line: `~` and `$VAR` expand outside quotes, `$VAR` also
   inside double quotes, nothing inside single quotes, and a backslash escapes; expanded

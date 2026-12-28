@@ -7,9 +7,21 @@ Last updated: 2026-12-28.
 
 ## Where things stand
 
-- **Several catalog items as one request (branch `claude/hopeful-franklin-c1g9c2`,
-  2026-12-28). Start here.** The user asked an agent to request several VS Code extensions
-  together; only single orders existed (`order_now`), so it was stuck.
+- **Saving the Microsoft sign-in on Windows (branch `claude/hopeful-franklin-c1g9c2`,
+  2026-12-28). Start here.** A colleague ran `login microsoft` on Windows with 0.14.0. The
+  sign-in itself worked; saving it failed with "The stub received bad data" (error 1783).
+  - **Cause:** Windows Credential Manager takes at most 2,560 bytes an entry, and the
+    session is longer. Tokens and the ServiceNow session go the same way, and are usually
+    short enough.
+  - **Built:** `keychain.py`, now the only place that reads or writes the keychain. On
+    Windows it keeps a long secret in parts; macOS and Linux are unchanged. A keychain that
+    refuses a secret is now a plain error, not a traceback. See DESIGN.md, Authentication.
+  - **Not seen yet:** one test uses the real Credential Manager, and only CI's Windows run
+    can run it. It checks both the limit (that error, one character over) and the fix.
+  - **Next:** a pull request, then `login microsoft` again on the Windows machine.
+- **Several catalog items as one request (PR #38, merged 2026-12-28 as 6e3bf5b, 0.15.0).**
+  The user asked an agent to request several VS Code extensions together; only single orders
+  existed (`order_now`), so it was stuck.
   - **Built:** `servicenow_order_items` puts each item in the user's cart and submits it
     as one request. It refuses a cart that is not empty, and submits only if the cart
     reads back as exactly the items added. It never removes anything from the cart. See
@@ -24,8 +36,7 @@ Last updated: 2026-12-28.
     unlisted-software request in the cart, the tool named it and refused. Then a real
     order of several items went through. The tool submits only after reading back one entry
     per item, so entries do get their own `cart_item_id`.
-  - **Next:** merge the pull request, which bumps the version to 0.15.0, then tag `v0.15.0`
-    on its commit on `main`, from the laptop (see development.md, Releasing).
+  - **Next:** tag `v0.15.0` at 6e3bf5b, from the laptop (see development.md, Releasing).
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
   0.14.0, 2026-12-28).** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
@@ -873,8 +884,10 @@ chance comes up and tick it here.
       and names the item (2026-12-28)
 - [x] `servicenow_order_items` places a real order of several items (2026-12-28, reported by
       the user as gone through)
-- [ ] `login microsoft` and `login servicenow` on the Windows machine, on 0.14.0: paste the
-      address for Microsoft; ServiceNow should finish by itself
+- [ ] `login microsoft` on the Windows machine, with the sign-in saved in parts: it should
+      end with "Signed in to Microsoft as ...", and `outlook_mail_status` should then find
+      it. On 0.14.0 the sign-in worked there and saving it failed (2026-12-28)
+- [ ] `login servicenow` on the Windows machine: it should finish by itself
 - [x] Both sign-ins on the work Mac with Chrome 159 hiding its tabs (2026-12-28)
 - [ ] `travel_drive_time` against the real Routes API: check that a plan's drive times came
       from it, not the model's estimate (an estimate is marked "(estimate)")

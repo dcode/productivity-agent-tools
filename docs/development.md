@@ -66,7 +66,8 @@ different sign-in is a new adapter and a new product module; the existing
 products do not change. Every adapter must honor `dry_run` in `write`.
 
 The shared core is `transport.py`, `http.py`, `config.py`, `tokens.py`,
-`credentials.py`, `browser.py` (the DevTools driver both browser sign-ins use),
+`keychain.py` (every read and write of the system keychain), `credentials.py`,
+`browser.py` (the DevTools driver both browser sign-ins use),
 `terminal.py` (reading a pasted line longer than a terminal's own limit) and
 `products.py`. Each product lives in a sub-package (`jira/`, `bitbucket/`,
 `confluence/`, `servicenow/`, `microsoft/` for the two Outlook products, and

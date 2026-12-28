@@ -232,7 +232,7 @@ async def test_the_address_is_resolved_like_a_token(monkeypatch: pytest.MonkeyPa
 
 async def test_a_missing_address_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ICS_CALENDAR_TOKEN", raising=False)
-    monkeypatch.setattr("productivity_agent_tools.tokens._from_keychain", _nothing)
+    monkeypatch.setattr("productivity_agent_tools.tokens.read_secret", _nothing)
     with pytest.raises(TokenNotFoundError):
         await feed_address("ics_calendar", TokenSources())
 
