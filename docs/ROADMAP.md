@@ -24,7 +24,8 @@ Last updated: 2026-12-28.
     unlisted-software request in the cart, the tool named it and refused. Then a real
     order of several items went through. The tool submits only after reading back one entry
     per item, so entries do get their own `cart_item_id`.
-  - **Next:** a pull request and a version bump.
+  - **Next:** merge the pull request, which bumps the version to 0.15.0, then tag `v0.15.0`
+    on its commit on `main`, from the laptop (see development.md, Releasing).
 - **Browser sign-in after Chrome 159 (PR #36, which took in PR #35; merged and released as
   0.14.0, 2026-12-28).** `login microsoft` and `login servicenow`
   both timed out on the work laptop, on 0.12.0 and 0.13.0 alike. Cause: Chrome 159 leaves
@@ -699,12 +700,12 @@ Last updated: 2026-12-28.
     when this was set up. Revisit before then.
   - **Merged** as one commit, 39b34d8, which also carries the version bump, so that is
     where `v0.9.0` goes.
-- **Version:** 0.14.0 (2026-12-28): both browser sign-ins under Chrome 159, and sign-in on
-  Windows (#35). 0.13.0 (2026-12-18) released #32 (personal calendar feed, driving times,
-  blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with
-  #20. Before that, 0.8.0, on `main` via
-  [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
-  merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
+- **Version:** 0.15.0 (2026-12-28): several catalog items as one request. 0.14.0 (the same
+  day): both browser sign-ins under Chrome 159, and sign-in on Windows (#35). 0.13.0
+  (2026-12-18) released #32 (personal calendar feed, driving times, blocking time) with #33
+  (work location); 0.12.0 was catalog requests; 0.11.0 came with #20. Before that, 0.8.0, on
+  `main` via [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19,
+  rebase merge, so the branch's commit ids differ from `main`'s). Tags: `v0.5.0` at 804f319,
   `v0.6.0` at 9be367b, `v0.7.0` at 0235736, `v0.8.0` at f45647f, `v0.9.0` at 39b34d8,
   `v0.10.0` at a6899ac, `v0.11.0` at 3f25eb1, `v0.12.0` at bfc462a, `v0.13.0` at f2222be,
   `v0.14.0` at 97240ee.
