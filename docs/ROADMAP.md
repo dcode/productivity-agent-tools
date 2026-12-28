@@ -678,7 +678,8 @@ Last updated: 2026-12-28.
     where `v0.9.0` goes.
 - **Version:** 0.14.0 (2026-12-28): both browser sign-ins under Chrome 159, and sign-in on
   Windows (#35). 0.13.0 (2026-12-18) released #32 (personal calendar feed, driving times,
-  blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with #20. Before that, 0.8.0, on `main` via
+  blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with
+  #20. Before that, 0.8.0, on `main` via
   [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
   merge, so the branch's commit ids differ from `main`'s). **To do: tag `v0.8.0` at
   f45647f** (the bump commit on `main`), from the laptop. Tags:
