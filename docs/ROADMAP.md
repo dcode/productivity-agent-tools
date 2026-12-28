@@ -21,11 +21,11 @@ Last updated: 2026-12-28.
     the instance's cookies and looks for the request token on the portal's page, then
     `/navpage.do`, `/` and `/sp`. The user chose this on 2026-12-28 over waiting for the
     allowlist below. Tested with Chrome 158, 159 and 160 under the policy against a local
-    stand-in, **not yet against the real instance**.
+    stand-in. **Confirmed live (2026-12-28)** on the work laptop.
   - Both sign-ins now say within seconds that the browser is hiding its tabs.
-  - **Next:** run `login servicenow --log-level debug` on the work laptop, then `doctor`.
-    If it signs in but finds no token, the error lists the pages it tried. Then get this
-    branch and PR #35 onto `main`.
+  - **Next:** get this branch, which includes PR #35, onto `main`. Its pull request is the
+    first run of the new terminal tests on macOS, and of all of this on Windows; then try
+    both sign-ins on the Windows machine.
   - **Lasting fix, not ours to make:** the browser's administrator adds the webmail and
     ServiceNow hosts to `DeveloperToolsAvailabilityAllowlist`. Both sign-ins then work as
     before. A later Chrome could close the cookies off too.
