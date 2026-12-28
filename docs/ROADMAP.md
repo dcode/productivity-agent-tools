@@ -23,9 +23,9 @@ Last updated: 2026-12-28.
     allowlist below. Tested with Chrome 158, 159 and 160 under the policy against a local
     stand-in. **Confirmed live (2026-12-28)** on the work laptop.
   - Both sign-ins now say within seconds that the browser is hiding its tabs.
-  - **Next:** get this branch, which includes PR #35, onto `main`. Its pull request is the
-    first run of the new terminal tests on macOS, and of all of this on Windows; then try
-    both sign-ins on the Windows machine.
+  - **Next:** this branch's pull request replaces PR #35 and bumps the version to 0.14.0;
+    merge it once CI passes, close #35, then tag `v0.14.0` on its commit on `main` (see
+    development.md, Releasing). After that, try both sign-ins on the Windows machine.
   - **Lasting fix, not ours to make:** the browser's administrator adds the webmail and
     ServiceNow hosts to `DeveloperToolsAvailabilityAllowlist`. Both sign-ins then work as
     before. A later Chrome could close the cookies off too.
@@ -676,9 +676,9 @@ Last updated: 2026-12-28.
     when this was set up. Revisit before then.
   - **Merged** as one commit, 39b34d8, which also carries the version bump, so that is
     where `v0.9.0` goes.
-- **Version:** 0.13.0 on the branch of PR #33 (2026-12-18): it releases #32 (personal
-  calendar feed, driving times, blocking time) with #33 (work location). 0.12.0 is the
-  latest release (catalog requests); 0.11.0 came with #20. Before that, 0.8.0, on `main` via
+- **Version:** 0.14.0 (2026-12-28): both browser sign-ins under Chrome 159, and sign-in on
+  Windows (#35). 0.13.0 (2026-12-18) released #32 (personal calendar feed, driving times,
+  blocking time) with #33 (work location); 0.12.0 was catalog requests; 0.11.0 came with #20. Before that, 0.8.0, on `main` via
   [#17](https://github.com/dcode/productivity-agent-tools/pull/17) (2026-11-19, rebase
   merge, so the branch's commit ids differ from `main`'s). **To do: tag `v0.8.0` at
   f45647f** (the bump commit on `main`), from the laptop. Tags:
