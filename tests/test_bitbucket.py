@@ -727,7 +727,7 @@ async def test_serve_connects_bitbucket_and_needs_its_token(
         return None
 
     monkeypatch.setattr(MCPServer, "run_stdio_async", run_stdio)
-    monkeypatch.setattr("productivity_agent_tools.tokens._from_keychain", no_keychain)
+    monkeypatch.setattr("productivity_agent_tools.tokens.read_secret", no_keychain)
     monkeypatch.setenv("JIRA_TOKEN", "good-token")
     monkeypatch.delenv("BITBUCKET_TOKEN", raising=False)
     with pytest.raises(TokenNotFoundError, match="BITBUCKET_TOKEN"):
@@ -935,7 +935,7 @@ async def test_bitbucket_alone_offers_no_jira_tools_and_needs_no_jira_token(
     async def no_keychain(product: str) -> None:
         return None
 
-    monkeypatch.setattr("productivity_agent_tools.tokens._from_keychain", no_keychain)
+    monkeypatch.setattr("productivity_agent_tools.tokens.read_secret", no_keychain)
     monkeypatch.delenv("JIRA_TOKEN", raising=False)
     monkeypatch.setenv("BITBUCKET_TOKEN", "bb-token")
     transport = httpx.MockTransport(bitbucket.handler)

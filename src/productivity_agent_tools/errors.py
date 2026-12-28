@@ -17,6 +17,10 @@ class TokenNotFoundError(AgentToolsError):
     """No personal access token could be found in any configured source."""
 
 
+class KeychainError(AgentToolsError):
+    """The system keychain did not take a token or a sign-in."""
+
+
 class ConnectivityError(AgentToolsError):
     """The server could not be reached (VPN down, DNS, TLS trust, timeout)."""
 

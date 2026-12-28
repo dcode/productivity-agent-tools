@@ -3,9 +3,9 @@
 import sys
 from pathlib import Path
 
+import keyring
 import pytest
 
-from productivity_agent_tools import tokens
 from productivity_agent_tools.config import apply_overrides, parse_settings
 from productivity_agent_tools.errors import ConfigError, TokenNotFoundError
 from productivity_agent_tools.tokens import TokenSources, resolve_token
@@ -20,7 +20,7 @@ def command(code: str) -> tuple[str, ...]:
 
 @pytest.fixture(autouse=True)
 def empty_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tokens.keyring, "get_password", lambda service, name: None)
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: None)
 
 
 # --- token_cmd ---------------------------------------------------------------------------
@@ -46,7 +46,7 @@ async def test_the_lookup_order_is_environment_then_command_then_file_then_keych
     assert (await resolve_token("jira", both, {})).value == "from-cmd"
     file_only = TokenSources(env_file=env_file)
     assert (await resolve_token("jira", file_only, {})).value == "from-file"
-    monkeypatch.setattr(tokens.keyring, "get_password", lambda service, name: "from-keychain")
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: "from-keychain")
     assert (await resolve_token("jira", TokenSources(), {})).source == "the system keychain"
 
 
@@ -266,10 +266,10 @@ async def test_a_product_with_no_file_of_its_own_falls_through_to_the_keychain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sources = TokenSources(env_file=tmp_path / "{product}_token.env")
-    monkeypatch.setattr(tokens.keyring, "get_password", lambda service, name: "from-keychain")
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: "from-keychain")
     found = await resolve_token("confluence", sources, {})
     assert found.source == "the system keychain"
-    monkeypatch.setattr(tokens.keyring, "get_password", lambda service, name: None)
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: None)
     with pytest.raises(TokenNotFoundError, match=r"confluence_token\.env \(no such file\)"):
         await resolve_token("confluence", sources, {})
 

@@ -7,7 +7,12 @@
 | Outlook mail and calendar | A refresh token, renewed into short-lived access tokens | `login microsoft` |
 
 None of them asks for or stores a password. Whatever they keep is in the system
-keychain: the macOS Keychain, or the Secret Service on Linux.
+keychain: the macOS Keychain, Windows Credential Manager, or the Secret Service
+on Linux.
+
+Credential Manager limits how long an entry can be, so on Windows a longer sign-in
+is kept in several entries, all named `productivity-agent-tools/...`. They are
+replaced together at each sign-in or renewal.
 
 ## Personal access tokens
 

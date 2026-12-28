@@ -9,7 +9,7 @@
     {
       "name": "productivity-agent-tools",
       "source": "./",
-      "version": "0.15.0",
+      "version": "0.15.1",
       "description": "Typed tools for Jira, Bitbucket, Confluence, ServiceNow, Outlook and Obsidian, with daily-workflow skills."
     }
   ]

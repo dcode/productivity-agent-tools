@@ -8,18 +8,15 @@ system keychain; requests read it from there every time, so signing in again
 is picked up by a server that is already running.
 """
 
-import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-import keyring
-import keyring.errors
-
 from productivity_agent_tools.credentials import Credential
 from productivity_agent_tools.errors import AuthenticationError
-from productivity_agent_tools.tokens import KEYRING_SERVICE, TokenSources
+from productivity_agent_tools.keychain import read_secret, store_secret
+from productivity_agent_tools.tokens import TokenSources
 
 SIGN_IN_ADVICE: str = "Run 'productivity-agent-tools login servicenow' in a terminal."
 
@@ -93,10 +90,7 @@ async def load_session(name: str) -> BrowserSession | None:
     Returns:
         The session, or None if none is stored or the keychain is unavailable.
     """
-    try:
-        stored = await asyncio.to_thread(keyring.get_password, KEYRING_SERVICE, name)
-    except keyring.errors.KeyringError:
-        return None
+    stored = await read_secret(name)
     return BrowserSession.loads(stored) if stored else None
 
 
@@ -106,8 +100,11 @@ async def store_session(name: str, session: BrowserSession) -> None:
     Args:
         name: Name to store it under, such as ``"servicenow"``.
         session: The session to store.
+
+    Raises:
+        KeychainError: If the keychain does not take it.
     """
-    await asyncio.to_thread(keyring.set_password, KEYRING_SERVICE, name, session.dumps())
+    await store_secret(name, session.dumps())
 
 
 async def _required_session(name: str) -> BrowserSession:

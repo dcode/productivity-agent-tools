@@ -5,8 +5,8 @@ Sources are tried in order, explicit before implicit:
 1. The environment variable ``<PRODUCT>_TOKEN`` (for example ``JIRA_TOKEN``).
 2. A command, ``token_cmd``, whose output is the token (``sops -d ...``, ``pass ...``).
 3. The same ``<PRODUCT>_TOKEN`` key inside an env file, ``token_env_file``.
-4. The system keychain (the macOS Keychain, or the Secret Service on Linux), under
-   this package's service name, where ``set-token`` puts it.
+4. The system keychain (the macOS Keychain, Windows Credential Manager, or the Secret
+   Service on Linux), under this package's service name, where ``set-token`` puts it.
 
 ``token_cmd`` and ``token_env_file`` can be set at the top of the config, in a
 ``[group.<name>]`` table or in a product's own table; the most specific wins.
@@ -18,12 +18,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import keyring
-import keyring.errors
-
 from productivity_agent_tools.errors import ConfigError, TokenNotFoundError
+from productivity_agent_tools.keychain import read_secret, store_secret
 
-KEYRING_SERVICE: str = "productivity-agent-tools"
 COMMAND_TIMEOUT_SECONDS: float = 30.0
 PRODUCT_PLACEHOLDER: str = "{product}"
 """Replaced, in each word of ``token_cmd`` and in ``token_env_file``, by the token name."""
@@ -170,21 +167,6 @@ async def _from_env_file(path: Path, name: str, *, missing_ok: bool = False) -> 
     return parse_env_file(text).get(name) or None
 
 
-async def _from_keychain(product: str) -> str | None:
-    """Look up a product's token in the system keychain.
-
-    Args:
-        product: Product identifier such as ``"jira"``.
-
-    Returns:
-        The token, or None if there is no entry or the keychain is unavailable.
-    """
-    try:
-        return await asyncio.to_thread(keyring.get_password, KEYRING_SERVICE, product)
-    except keyring.errors.KeyringError:
-        return None
-
-
 async def resolve_token(
     product: str,
     sources: TokenSources | None = None,
@@ -225,7 +207,7 @@ async def resolve_token(
     if env_file is not None:
         if from_file := await _from_env_file(env_file, name, missing_ok=templated):
             return ResolvedToken(value=from_file, source=f"env file {env_file}")
-    if from_keychain := await _from_keychain(product):
+    if from_keychain := await read_secret(product):
         return ResolvedToken(value=from_keychain, source="the system keychain")
     looked = [f"environment variable {name}"]
     if env_file is not None:
@@ -246,5 +228,8 @@ async def store_token(product: str, token: str) -> None:
     Args:
         product: Product identifier such as ``"jira"``.
         token: The personal access token to store.
+
+    Raises:
+        KeychainError: If the keychain does not take it.
     """
-    await asyncio.to_thread(keyring.set_password, KEYRING_SERVICE, product, token)
+    await store_secret(product, token)
