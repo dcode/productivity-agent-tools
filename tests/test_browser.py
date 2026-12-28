@@ -112,6 +112,7 @@ def test_a_closed_window_is_reported(binary: str, monkeypatch: pytest.MonkeyPatc
     with Browser(binary, URL) as browser:
         with pytest.raises(BrowserError, match="closed before the sign-in finished"):
             browser.page_paths("desk.example")
+        browser._process.wait(timeout=10)  # Until it has gone, the next write can still work.
         with pytest.raises(BrowserError, match="closed before the sign-in finished"):
             browser.version()
         profile = Path(browser.profile)
@@ -174,15 +175,6 @@ def test_the_debug_log_times_each_command_and_shows_the_targets_without_secrets(
     ]
     assert "SAMLRequest" not in repr(events)
     assert "abc" not in repr(events)  # A cookie's value.
-
-
-def test_a_command_to_a_browser_that_has_gone_says_it_was_closed(binary: str) -> None:
-    with Browser(binary, URL) as browser:
-        assert browser.version() == "Fake/1.0"
-        browser._process.kill()
-        browser._process.wait()  # Gone for certain, so it is the write that fails.
-        with pytest.raises(BrowserError, match="closed before the sign-in finished"):
-            browser.version()
 
 
 def test_a_browser_that_ignores_being_asked_to_stop_is_killed(
